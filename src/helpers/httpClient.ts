@@ -1,7 +1,91 @@
 import axios from 'axios';
 import createDebug from 'debug';
 
+import * as cookieJars from './cookieJars';
+import type { CookieOptions, SetCookieOptions, StoredCookie } from './cookieJars';
+
 const debug = createDebug('ronsel:helpers:httpClient');
+
+/** The key a header is written under, whatever its capitals. */
+const headerKey = (headers, name: string) =>
+  Object.keys(headers || {}).find(key => key.toLowerCase() === name);
+
+/** A header's value, off a plain object or axios's own header class. */
+const headerValue = (headers, name: string) => {
+  if (!headers) { return undefined; }
+  if (typeof headers.get === 'function') { return headers.get(name); }
+
+  const key = headerKey(headers, name);
+  return key ? headers[key] : undefined;
+};
+
+/**
+ * Put a jar between a request and the wire.
+ *
+ * Going out, the request gets the cookies the jar holds for its URL. A
+ * `Cookie` header the method wrote itself stays as written, with the rest of
+ * the jar after it -- see `cookieJars.merge`.
+ *
+ * Coming back is the part a jar that only read the response would miss.
+ * axios follows redirects on its own, and the classic login answers 302 with
+ * the session cookie on the redirect itself: by the time there is a response
+ * to read, that cookie is gone. `beforeRedirect` is axios's hook for every
+ * hop, so what a redirect sets is kept there, and the next hop is given the
+ * cookies its own URL is due -- which is also what stops one host's cookies
+ * from following a redirect to another.
+ *
+ * Nothing here touches the agent, the proxy or the TLS settings: whatever a
+ * method passes for those is used as it always was.
+ *
+ * @param {CookieJar} jar - The jar this request goes through.
+ * @param {string} url - Where the request is going.
+ * @param {Object} options - The axios options, changed in place.
+ * @returns {Function} To be given the final response, so its cookies are kept.
+ */
+const throughJar = (jar, url: string, options) => {
+  const written = headerKey(options.headers, 'cookie');
+  const explicit = written ? String(options.headers[written] ?? '') : '';
+
+  // What the method wrote goes wherever the first request goes. Whether it
+  // follows a redirect is follow-redirects' call, as it is without a jar
+  let explicitFollows = Boolean(explicit);
+  let current = url;
+
+  const dress = (headers, mine: string) => {
+    const existing = headerKey(headers, 'cookie');
+    if (existing) { delete headers[existing]; }
+
+    const value = cookieJars.merge(mine, cookieJars.header(jar, current));
+    if (value) { headers[existing || 'Cookie'] = value; }
+  };
+
+  dress(options.headers, explicit);
+
+  const theirs = options.beforeRedirect;
+
+  options.beforeRedirect = (redirect, response, request) => {
+    // What the redirect itself set, kept against the URL that answered
+    cookieJars.store(jar, (request && request.url) || current, headerValue(response && response.headers, 'set-cookie'));
+
+    redirect.headers = redirect.headers || {};
+
+    // follow-redirects has already dropped the Cookie header if the redirect
+    // leaves the host, and a header dropped once does not come back
+    explicitFollows = explicitFollows && Boolean(headerKey(redirect.headers, 'cookie'));
+    current = redirect.href || current;
+
+    dress(redirect.headers, explicitFollows ? explicit : '');
+    debug('Redirected to %s', current);
+
+    if (typeof theirs === 'function') { return theirs(redirect, response, request); }
+  };
+
+  return (response) => {
+    if (response && response.headers) {
+      cookieJars.store(jar, current, headerValue(response.headers, 'set-cookie'));
+    }
+  };
+};
 
 /**
  * Generates request headers based on the context environment
@@ -56,6 +140,8 @@ const _fetch = (ctx, urlPath, opts?) => {
   // Extract special options and keep standard axios options
   const {
     skipCertCheck, // Custom option to bypass SSL certificate validation
+    cookies: useCookies, // Whether this request goes through a cookie jar
+    session, // Whose jar, when it is not the step's
     ...options
   } = opts || {};
 
@@ -86,6 +172,12 @@ const _fetch = (ctx, urlPath, opts?) => {
     process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
   }
   
+  // Cookies, for an application that asked for them: the ones the jar holds
+  // for this URL go out with the request, and what comes back is kept. Before
+  // the request is logged, so the log shows the Cookie header that was sent
+  const jar = cookieJars.forRequest(ctx, { cookies: useCookies, session });
+  const keepCookies = jar ? throughJar(jar, fullUrl, options) : () => {};
+
   // Log the outgoing request using the context's reporter
   ctx.reporter.request(options.method, { url: fullUrl, options });
 
@@ -94,8 +186,15 @@ const _fetch = (ctx, urlPath, opts?) => {
 
   // Perform the request and handle response processing
   return axios.request(axiosRequest)
-    .then(response => formatResponse(ctx, response, meta))
-    .catch(error => formatResponse(ctx, error, meta))
+    .then(response => {
+      keepCookies(response);
+      return formatResponse(ctx, response, meta);
+    })
+    .catch(error => {
+      // A 4xx or a 5xx sets cookies like any other response
+      keepCookies(error && error.response);
+      return formatResponse(ctx, error, meta);
+    })
     .finally(() => {
       // Restore original SSL certificate validation setting if it was changed
       if (skipCertCheck) {
@@ -230,10 +329,65 @@ const patch = (ctx, url, opts?) => {
   return _fetch(ctx, url, Object.assign(opts || {}, { method: 'PATCH' }));
 };
 
+/**
+ * The cookie jar of the step, for a method that needs more of it than having
+ * its cookies sent: reading one to send it back as a header, planting one, or
+ * starting over.
+ *
+ *     const token = httpClient.cookies.get(ctx, 'XSRF-TOKEN');
+ *     httpClient.cookies.set(ctx, 'locale', 'en');
+ *     httpClient.cookies.clear(ctx);
+ *
+ * Each of them means the jar of the step's `session` -- the application's
+ * default one when the step names none -- unless `{ session }` names another.
+ */
+const cookies = {
+  /**
+   * The value of a cookie, or undefined when the jar has none by that name.
+   * @param {Object} ctx - The application context
+   * @param {string} name - The cookie's name
+   * @param {CookieOptions} [options]
+   */
+  get: (ctx, name: string, options?: CookieOptions): string | undefined => cookieJars.get(ctx, name, options),
+
+  /**
+   * Every cookie of the jar, as `{ name: value }`.
+   * @param {Object} ctx - The application context
+   * @param {CookieOptions} [options]
+   */
+  all: (ctx, options?: CookieOptions): Record<string, string> => cookieJars.all(ctx, options),
+
+  /**
+   * Every cookie of the jar with its attributes: domain, path, expiry.
+   * @param {Object} ctx - The application context
+   * @param {CookieOptions} [options]
+   */
+  list: (ctx, options?: CookieOptions): StoredCookie[] => cookieJars.list(ctx, options),
+
+  /**
+   * Put a cookie in the jar, for the host of `BASE_URL`.
+   * @param {Object} ctx - The application context
+   * @param {string} name - The cookie's name
+   * @param {*} value - Its value
+   * @param {SetCookieOptions} [options] - `path`, `domain`, `expires`, `secure`, `httpOnly`
+   */
+  set: (ctx, name: string, value: unknown, options?: SetCookieOptions): void =>
+    cookieJars.set(ctx, name, value, options),
+
+  /**
+   * Forget every cookie of the jar: the next request is a stranger's.
+   * @param {Object} ctx - The application context
+   * @param {CookieOptions} [options]
+   * @returns {boolean} Whether there was anything to forget
+   */
+  clear: (ctx, options?: CookieOptions): boolean => cookieJars.clear(ctx, options)
+};
+
 export {
   get,
   post,
   put,
   del,
-  patch
+  patch,
+  cookies
 };

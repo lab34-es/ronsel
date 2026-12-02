@@ -52,13 +52,22 @@ export interface Context {
   /** Optional case, used to pick `<KEY>_<case>` overrides out of the env. */
   case?: string;
   /**
-   * The browser session the step asked for, i.e. the `session` of the flow
-   * step. `playwright.run` reads it: a method only has to hand it its
-   * context for the step to browse in the session the flow named. `false`
-   * asks for a throw-away browser even when the yaml file names a session.
+   * Who is acting in the step, i.e. the `session` of the flow step.
+   *
+   * `playwright.run` reads it: a method only has to hand it its context for
+   * the step to browse in the session the flow named. `false` asks for a
+   * throw-away browser even when the yaml file names a session.
+   *
+   * `httpClient` reads it too, for an application that keeps cookies: it
+   * names the cookie jar the step's requests go through, so two users of one
+   * flow stay apart. A step without one uses the application's default jar,
+   * and `false` sends no cookie and keeps none.
    */
   session?: string | false;
-  /** Whether this step is the last one that needs the browser session. */
+  /**
+   * Whether this step is the last one that needs the session: the browser is
+   * closed, and the cookies the application kept under that name forgotten.
+   */
   closeSession?: boolean;
   [key: string]: unknown;
 }
@@ -93,9 +102,12 @@ export interface Step {
    * `status`, `headers`), the steps so far and the memory as it stands.
    */
   memory?: Record<string, any>;
-  /** The browser session the step browses in, kept open between steps. */
+  /**
+   * Who is acting in the step: the browser session it browses in, kept open
+   * between steps, and the cookie jar its HTTP requests go through.
+   */
   session?: string | false;
-  /** Close that session once this step is done with it. */
+  /** End that session once this step is done with it: close the browser, forget the cookies. */
   closeSession?: boolean;
   [key: string]: any;
 }

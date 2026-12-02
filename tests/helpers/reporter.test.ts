@@ -151,6 +151,18 @@ describe('reporter.request', () => {
     expect(out).toContain('***');
   });
 
+  test('shows which cookies went out, and hides what they carry', () => {
+    build().request('get', {
+      url: '/u', options: { headers: { Cookie: 'sid=0123456789abcdef; theme=dark; XSRF-TOKEN=t0k3n-t0k3n-wxyz' } }
+    });
+    const out = printed();
+
+    expect(out).toContain('Cookie');
+    expect(out).toContain('sid=****cdef; theme=****; XSRF-TOKEN=****wxyz');
+    expect(out).not.toContain('0123456789ab');
+    expect(out).not.toContain('dark');
+  });
+
   test('labels a JSON payload as JSON', () => {
     build().request('post', { url: '/u', options: { data: '{"a":1}' } });
     expect(printed()).toContain('JSON Data');
@@ -259,6 +271,90 @@ describe('reporter.response', () => {
   test('an array body is masked element by element', () => {
     build().response({ status: 200, headers: {}, body: [{ secret: 'abcdefgh' }] }, {});
     expect(printed()).not.toContain('abcdefgh');
+  });
+
+  test('shows which cookies a response set and how, and hides what they carry', () => {
+    build().response({
+      status: 200,
+      headers: { 'set-cookie': ['sid=0123456789abcdef; Path=/; HttpOnly; Max-Age=3600', 'theme=dark; Path=/'] },
+      body: null
+    }, {});
+    const out = printed();
+
+    expect(out).toContain('sid=****cdef; Path=/; HttpOnly; Max-Age=3600');
+    expect(out).toContain('theme=****; Path=/');
+    expect(out).not.toContain('0123456789ab');
+  });
+});
+
+describe('reporter.sensitive', () => {
+  const { sensitive } = reporterHelper;
+
+  test('a Cookie header keeps its names and loses its values', () => {
+    expect(sensitive({ Cookie: 'sid=0123456789abcdef; theme=dark' })).toEqual({ Cookie: 'sid=****cdef; theme=****' });
+  });
+
+  test('whatever the capitals of the header', () => {
+    expect(sensitive({ cookie: 'sid=0123456789abcdef' })).toEqual({ cookie: 'sid=****cdef' });
+    expect(sensitive({ COOKIE: 'sid=0123456789abcdef' })).toEqual({ COOKIE: 'sid=****cdef' });
+    expect(sensitive({ 'Set-Cookie': 'sid=0123456789abcdef; Path=/' })).toEqual({ 'Set-Cookie': 'sid=****cdef; Path=/' });
+  });
+
+  test('a long value keeps its last four characters, to tell one session from another', () => {
+    expect(sensitive({ cookie: 'sid=123456789' })).toEqual({ cookie: 'sid=****6789' });
+  });
+
+  test('a short one keeps nothing, not even its length', () => {
+    expect(sensitive({ cookie: 'a=1; b=12345678' })).toEqual({ cookie: 'a=****; b=****' });
+  });
+
+  test('a cookie that was emptied stays visibly empty', () => {
+    expect(sensitive({ 'set-cookie': ['sid=; Max-Age=0; Path=/'] })).toEqual({ 'set-cookie': ['sid=; Max-Age=0; Path=/'] });
+  });
+
+  test('a value with an equals sign in it is hidden whole', () => {
+    expect(sensitive({ cookie: 'jwt=aGVhZGVy.cGF5bG9hZA==' })).toEqual({ cookie: 'jwt=****ZA==' });
+  });
+
+  test('a Set-Cookie header keeps its attributes as they came', () => {
+    expect(sensitive({
+      'set-cookie': ['sid=0123456789abcdef; Domain=example.test; Path=/; Expires=Wed, 01 Apr 2026 10:00:00 GMT; Secure; HttpOnly']
+    })).toEqual({
+      'set-cookie': ['sid=****cdef; Domain=example.test; Path=/; Expires=Wed, 01 Apr 2026 10:00:00 GMT; Secure; HttpOnly']
+    });
+  });
+
+  test('every line of a Set-Cookie list is treated on its own', () => {
+    expect(sensitive({ 'set-cookie': ['a=0123456789; Path=/a', 'b=9876543210; Path=/b'] })).toEqual({
+      'set-cookie': ['a=****6789; Path=/a', 'b=****3210; Path=/b']
+    });
+  });
+
+  test('what is not a pair is left alone', () => {
+    expect(sensitive({ cookie: 'chocolate chip' })).toEqual({ cookie: 'chocolate chip' });
+  });
+
+  test('cookies are found wherever the headers are, however deep', () => {
+    expect(sensitive({ steps: [{ response: { headers: { 'set-cookie': ['sid=0123456789abcdef'] } } }] })).toEqual({
+      steps: [{ response: { headers: { 'set-cookie': ['sid=****cdef'] } } }]
+    });
+  });
+
+  test('a cookie key that holds something other than a header is read as any other value', () => {
+    expect(sensitive({ cookie: { name: 'sid', password: 'abcdefgh' } })).toEqual({
+      cookie: { name: 'sid', password: '****efgh' }
+    });
+    expect(sensitive({ cookie: null, 'set-cookie': [1, 2] })).toEqual({ cookie: null, 'set-cookie': [1, 2] });
+  });
+
+  test('a key that merely mentions cookies is not a cookie header', () => {
+    expect(sensitive({ cookieBanner: 'accepted=yes', cookies: 'a=1' })).toEqual({ cookieBanner: 'accepted=yes', cookies: 'a=1' });
+  });
+
+  test('what was masked before is masked as before', () => {
+    expect(sensitive({ authorization: 'Bearer abcdefghijkl', 'x-api-key': 'abc', plain: 'text' })).toEqual({
+      authorization: '****ijkl', 'x-api-key': '***', plain: 'text'
+    });
   });
 });
 
