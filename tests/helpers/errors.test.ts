@@ -58,6 +58,21 @@ describe('errors.describe', () => {
     expect(described.details).toEqual({ detail: 'The table was dropped', severity: 'ERROR' });
   });
 
+  test('keeps what a MySQL server says beside its message', () => {
+    const error: any = new Error('ER_DUP_ENTRY: Duplicate entry \'ada@example.com\' for key \'users.email\'');
+    error.code = 'ER_DUP_ENTRY';
+    error.errno = 1062;
+    error.sqlState = '23000';
+    error.sql = 'INSERT INTO users (email, token) VALUES (\'ada@example.com\', \'a-secret\')';
+
+    const described = errors.describe(error);
+
+    expect(described.code).toBe('ER_DUP_ENTRY');
+    expect(described.details).toEqual({ errno: 1062, sqlState: '23000' });
+    // The statement the driver keeps on the error has the values in it
+    expect(JSON.stringify(described.details)).not.toContain('a-secret');
+  });
+
   test('survives a cause that loops back on itself', () => {
     const error: any = new Error('looping');
     error.cause = error;

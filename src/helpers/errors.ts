@@ -46,6 +46,7 @@ const MAX_STACK = 4000;
  */
 const DETAIL_FIELDS = [
   'detail', 'hint', 'severity', 'constraint', 'table', 'column', // pg
+  'sqlState',                                                    // mysql
   'syscall', 'address', 'port', 'path', 'errno', 'hostname',     // node
   'status', 'statusText', 'url'                                  // http clients
 ];
