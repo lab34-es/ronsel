@@ -30,10 +30,12 @@ import fs from 'fs';
 
 import * as paths from '../../src/helpers/paths';
 import * as mimicing from '../../src/helpers/mimicing';
+import * as cookieJars from '../../src/helpers/cookieJars';
 import * as tester from '../../src/helpers/runner/tester';
 import * as apps from '../../src/helpers/applications';
 import * as reporterHelper from '../../src/helpers/reporter';
 import * as playwright from '../../src/helpers/playwright';
+import * as mysqlClient from '../../src/helpers/mysqlClient';
 import * as v1 from '../../src/helpers/runner/v1';
 
 const recorder = (reporterHelper as any).__recorder;
@@ -636,6 +638,27 @@ describe('v1.run - concurrency and API mode', () => {
   });
 });
 
+describe('v1.run - database connections', () => {
+  test('whatever a flow left connected is hung up on when it ends', async () => {
+    const closeAll = jest.spyOn(mysqlClient, 'closeAll');
+
+    await runCli(flowWith({ application: 'calculator', method: 'add' }));
+
+    expect(closeAll).toHaveBeenCalledTimes(1);
+  });
+
+  test('a flow that failed hangs up too, before the process is told to exit', async () => {
+    const closeAll = jest.spyOn(mysqlClient, 'closeAll');
+    calculatorAdd.mockRejectedValue(new Error('nope'));
+
+    await runCli(flowWith({ application: 'calculator', method: 'add' })).catch(() => {});
+
+    expect(closeAll).toHaveBeenCalled();
+    expect(closeAll.mock.invocationCallOrder[0])
+      .toBeLessThan((process.exit as unknown as jest.Mock).mock.invocationCallOrder[0]);
+  });
+});
+
 describe('v1.run - browser sessions', () => {
   test('the step tells the application which session it runs in', async () => {
     await runCli(flowWith({
@@ -671,5 +694,228 @@ describe('v1.run - browser sessions', () => {
       .catch(() => {});
 
     expect(playwright.closeSessions).toHaveBeenCalled();
+  });
+});
+
+describe('v1.run - cookies', () => {
+  /** A method that logs somebody in: a cookie in the jar of the step. */
+  const login = jest.fn(async (ctx) => {
+    cookieJars.store(cookieJars.jar(ctx.name, cookieJars.sessionName(ctx) as string), 'http://x/login', 'sid=abc123; Path=/');
+    return [{}, 200, {}, {}];
+  });
+
+  /** A method that says which jars exist while it runs. */
+  let jarsSeen: string[][];
+  const look = jest.fn(async () => {
+    jarsSeen.push(cookieJars.openJars());
+    return [{}, 200, {}, {}];
+  });
+
+  beforeEach(() => {
+    jarsSeen = [];
+    cookieJars.clearAll();
+    apps.applications.calculator = { add: calculatorAdd, login, look };
+    apps.applications.billing = { login, look };
+  });
+
+  afterEach(() => { delete apps.applications.billing; });
+
+  test('what one step kept is there for the next', async () => {
+    await runCli(flowWith(
+      { application: 'calculator', method: 'login' },
+      { application: 'calculator', method: 'look' }
+    ));
+
+    expect(jarsSeen).toEqual([['calculator/default']]);
+  });
+
+  test('a flow that passed leaves no cookies behind', async () => {
+    await runCli(flowWith({ application: 'calculator', method: 'login' }));
+
+    expect(cookieJars.openJars()).toEqual([]);
+  });
+
+  test('neither does one that failed', async () => {
+    calculatorAdd.mockRejectedValue(new Error('nope'));
+
+    await runCli(flowWith(
+      { application: 'calculator', method: 'login' },
+      { application: 'calculator', method: 'add' }
+    ), { exitOnFailure: false });
+
+    expect(cookieJars.openJars()).toEqual([]);
+  });
+
+  test('nor one that never got to its first step', async () => {
+    cookieJars.jar('calculator', 'default');
+
+    await runCli(flowWith({ application: 'calculator', method: 'look' }), {
+      environment: 'nowhere', exitOnFailure: false
+    });
+
+    expect(look).not.toHaveBeenCalled();
+    expect(cookieJars.openJars()).toEqual([]);
+  });
+
+  test('a flow started from the UI is cleaned up once it is over, too', async () => {
+    let finished;
+    const over = new Promise((resolve) => { finished = resolve; });
+
+    await v1.run(flowWith({ application: 'calculator', method: 'login' }), {
+      environment: 'local', cli: false, reporter: { server: { emit: jest.fn() } }, onFinished: finished
+    });
+    await over;
+
+    expect(login).toHaveBeenCalled();
+    expect(cookieJars.openJars()).toEqual([]);
+  });
+
+  test('a flow starts with no cookies, whatever was left lying around', async () => {
+    cookieJars.jar('calculator', 'default');
+    cookieJars.jar('calculator', 'ada');
+
+    await runCli(flowWith({ application: 'calculator', method: 'look' }));
+
+    expect(jarsSeen).toEqual([[]]);
+  });
+
+  test('a flow that was refused because another is running does not empty the jars of that one', async () => {
+    const slow = jest.fn(async (ctx) => {
+      await login(ctx);
+      await new Promise(resolve => setTimeout(resolve, 50));
+      jarsSeen.push(cookieJars.openJars());
+      return [{}, 200, {}, {}];
+    });
+    apps.applications.calculator = { add: slow };
+
+    const first = runCli(flowWith({ application: 'calculator', method: 'add' }));
+    await new Promise(resolve => setTimeout(resolve, 10));
+    const second = await runCli(flowWith({ application: 'calculator', method: 'add' }));
+
+    await first;
+
+    expect(second).toBeUndefined();
+    expect(jarsSeen).toEqual([['calculator/default']]);
+  });
+
+  test('the session of a step names the jar', async () => {
+    await runCli(flowWith(
+      { application: 'calculator', method: 'login', session: 'ada' },
+      { application: 'calculator', method: 'login', session: 'grace' },
+      { application: 'calculator', method: 'look' }
+    ));
+
+    expect(jarsSeen).toEqual([['calculator/ada', 'calculator/grace']]);
+  });
+
+  test('closeSession forgets the cookies of that session once the step is done', async () => {
+    await runCli(flowWith(
+      { application: 'calculator', method: 'login', session: 'ada' },
+      { application: 'calculator', method: 'login', session: 'grace' },
+      { application: 'calculator', method: 'look', session: 'ada', closeSession: true },
+      { application: 'calculator', method: 'look' }
+    ));
+
+    // Still there while its last step runs, gone for the one after
+    expect(jarsSeen).toEqual([
+      ['calculator/ada', 'calculator/grace'],
+      ['calculator/grace']
+    ]);
+  });
+
+  test('it is the session of that application that ends, not its namesake in another', async () => {
+    await runCli(flowWith(
+      { application: 'calculator', method: 'login', session: 'ada' },
+      { application: 'billing', method: 'login', session: 'ada' },
+      { application: 'calculator', method: 'look', session: 'ada', closeSession: true },
+      { application: 'billing', method: 'look' }
+    ));
+
+    expect(jarsSeen[1]).toEqual(['billing/ada']);
+  });
+
+  test('closeSession on a step without a session ends the default one', async () => {
+    await runCli(flowWith(
+      { application: 'calculator', method: 'login' },
+      { application: 'calculator', method: 'login', session: 'ada' },
+      { application: 'calculator', method: 'look', closeSession: true },
+      { application: 'calculator', method: 'look' }
+    ));
+
+    expect(jarsSeen[1]).toEqual(['calculator/ada']);
+  });
+
+  test('closeSession on a step with session: false has nothing to forget', async () => {
+    await runCli(flowWith(
+      { application: 'calculator', method: 'login' },
+      { application: 'calculator', method: 'look', session: false, closeSession: true },
+      { application: 'calculator', method: 'look' }
+    ));
+
+    expect(jarsSeen[1]).toEqual(['calculator/default']);
+  });
+
+  test('a step that is tried again keeps its session until it is done', async () => {
+    // The same user trying again: logging them out between attempts would
+    // make every retry of a logged-in step fail for a reason of our own
+    (tester.test as jest.Mock)
+      .mockResolvedValueOnce({ hasErrors: true })
+      .mockResolvedValueOnce({ hasErrors: false });
+
+    await runCli(flowWith(
+      { application: 'calculator', method: 'login', session: 'ada' },
+      {
+        application: 'calculator', method: 'look', session: 'ada', closeSession: true,
+        test: { status: 200, retry: { times: 2, delay: 1 } }
+      },
+      { application: 'calculator', method: 'look' }
+    ));
+
+    expect(jarsSeen).toEqual([['calculator/ada'], ['calculator/ada'], []]);
+  });
+
+  test('so does one that answered nothing and is run again', async () => {
+    const quiet = jest.fn()
+      .mockImplementationOnce(async () => { jarsSeen.push(cookieJars.openJars()); return []; })
+      .mockImplementationOnce(async () => { jarsSeen.push(cookieJars.openJars()); return [{}, 200, {}, {}]; });
+    apps.applications.calculator = { login, look, quiet };
+
+    await runCli(flowWith(
+      { application: 'calculator', method: 'login', session: 'ada' },
+      {
+        application: 'calculator', method: 'quiet', session: 'ada', closeSession: true,
+        retry: { times: 2, delay: 1 }
+      },
+      { application: 'calculator', method: 'look' }
+    ));
+
+    expect(jarsSeen).toEqual([['calculator/ada'], ['calculator/ada'], []]);
+  });
+
+  test('a step that fails ends the flow, and the flow ends every session', async () => {
+    const failing = jest.fn(async () => {
+      jarsSeen.push(cookieJars.openJars());
+      throw new Error('logout failed');
+    });
+    apps.applications.calculator = { login, failing };
+
+    await runCli(flowWith(
+      { application: 'calculator', method: 'login', session: 'ada' },
+      { application: 'calculator', method: 'failing', session: 'ada', closeSession: true }
+    ), { exitOnFailure: false });
+
+    expect(jarsSeen).toEqual([['calculator/ada']]);
+    expect(cookieJars.openJars()).toEqual([]);
+  });
+
+  test('a step that does not close its session leaves the jars alone', async () => {
+    const closeSpy = jest.spyOn(cookieJars, 'close');
+
+    await runCli(flowWith(
+      { application: 'calculator', method: 'login', session: 'ada' },
+      { application: 'calculator', method: 'look', session: 'ada' }
+    ));
+
+    expect(closeSpy).not.toHaveBeenCalled();
   });
 });

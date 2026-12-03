@@ -20,6 +20,40 @@ export interface Reporter {
 let _flow;
 
 /**
+ * A cookie's value, hidden. Its last four characters stay when it is long
+ * enough for them to give nothing away -- enough to tell one session from
+ * another in a log, which is what a reader of the log is usually after.
+ */
+const hideCookieValue = (value: string) => {
+  if (!value) { return value; }
+
+  return value.length > 8 ? `****${value.slice(-4)}` : '****';
+};
+
+/** `name=value` with the value hidden; anything that is not a pair is left alone. */
+const hideCookiePair = (pair: string) => {
+  const at = pair.indexOf('=');
+
+  return at === -1 ? pair : pair.slice(0, at + 1) + hideCookieValue(pair.slice(at + 1));
+};
+
+/**
+ * A `Cookie` or `Set-Cookie` header with its values hidden.
+ *
+ * A session cookie is a credential like any `Authorization` header, so it is
+ * masked like one -- but only its value. Which cookies went out, and what a
+ * response set with which `Path`, `Expires` or `HttpOnly`, is what somebody
+ * debugging a login needs to read, and none of it is a secret.
+ *
+ * @param {string} line - The header, as it was sent or received.
+ * @param {boolean} everyPair - `Cookie` is a list of pairs; `Set-Cookie` is
+ *   one pair followed by its attributes, which are left as they are.
+ */
+const hideCookies = (line: string, everyPair: boolean) => line.split(';')
+  .map((part, index) => (everyPair || index === 0 ? hideCookiePair(part) : part))
+  .join(';');
+
+/**
  * Remove sensitive data from the input recursively.
  * 
  * @param {*} input 
@@ -40,7 +74,20 @@ const sensitive = (input) => {
   if (typeof input === 'object') {
     const result = {};
     for (const key in input) {
-      if (keysToHide.some(k => key.toLowerCase().includes(k))) {
+      const header = key.toLowerCase();
+      const value = input[key];
+
+      // Cookies: the names stay, the values go. Only a header's own shape is
+      // touched -- a string, or the list axios gives for `set-cookie`
+      if ((header === 'cookie' || header === 'set-cookie')
+        && (typeof value === 'string' || (Array.isArray(value) && value.every(line => typeof line === 'string')))) {
+        const everyPair = header === 'cookie';
+
+        result[key] = Array.isArray(value)
+          ? value.map(line => hideCookies(line, everyPair))
+          : hideCookies(value, everyPair);
+      }
+      else if (keysToHide.some(k => key.toLowerCase().includes(k))) {
 
         // Show only 4 first and 4 last characters
         const value = input[key];
@@ -473,6 +520,41 @@ const playwrigthStep = (ctx, method, parameters) => {
 const stepTestError = (_ctx, _message) => {};
 
 /**
+ * Logs a statement a database helper ran, the way `request` logs an HTTP
+ * call: what was sent and what came of it, on one line under the step.
+ *
+ * The statement is printed as it was written, placeholders and all. Its
+ * values are left out: fixtures are where password hashes and tokens get
+ * inserted, and this line ends up in terminals and CI logs.
+ *
+ * @param {Object} entry
+ * @param {string} entry.client - Which database, i.e. `mysql`
+ * @param {string} entry.sql - The statement, or a name for what was sent
+ * @param {number} [entry.rowCount] - Rows returned by a read, or touched by a write
+ * @param {number} [entry.statements] - How many statements, when a file was sent
+ * @param {string} [entry.error] - What went wrong, when something did
+ * @param {number} [entry.timing] - How long it took, in milliseconds
+ */
+const statement = ({ client, sql, rowCount, statements, error, timing }: Record<string, any>) => {
+  const text = String(sql || '').replace(/\s+/g, ' ').trim();
+  const count = (amount, noun) => `${amount} ${amount === 1 ? noun : `${noun}s`}`;
+
+  // What came of it: the error when there was one, otherwise how much it did
+  const outcome: any[] = [];
+  if (error) { outcome.push(' ', ` ${error} `.bgRed.white.bold); }
+  else if (typeof statements === 'number') { outcome.push(' ', count(statements, 'statement')); }
+  else if (typeof rowCount === 'number') { outcome.push(' ', count(rowCount, 'row')); }
+
+  console.log([
+    '   ⮕',
+    `  ${String(client || 'sql').toUpperCase()} `.yellow.bold,
+    (text.length > 200 ? `${text.slice(0, 200)}…` : text).grey,
+    ...outcome,
+    typeof timing === 'number' ? ` (${timing} ms)`.gray : ''
+  ].join(''));
+};
+
+/**
  * A step is waiting for the person running the flow to type something.
  *
  * On the CLI `helpers/inputs` never gets this far -- it reads stdin itself.
@@ -558,6 +640,7 @@ const get = function ({ flow, cli, server }): Reporter {
     execution,
     diagram,
     stepTestError,
+    statement,
     inputRequest,
     inputResolved
   };

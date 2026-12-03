@@ -17,10 +17,9 @@ import type { TestRun, TestRunSummary } from './testRuns';
  * person running the flow for a value asks the editor, and the answer comes
  * back over the same channel.
  *
- * It is the agent's arrangement (helpers/remote/agent) with a pipe where the
- * agent has a broker. The flows run through the functions a "Run all" from
- * the UI goes through -- prepared, recorded as one test run, executed one at a
- * time -- and only where `emit` goes is different.
+ * The flows run through the functions a "Run all" from the UI goes through --
+ * prepared, recorded as one test run, executed one at a time -- and only where
+ * `emit` goes is different.
  *
  * The protocol is versioned, so an editor can tell a CLI that speaks it from
  * one too old to, which says nothing at all:

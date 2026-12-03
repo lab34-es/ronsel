@@ -5,6 +5,7 @@ import { v4 as uuidv4 } from 'uuid';
 import fs from 'fs';
 
 import * as mimicing from '../mimicing';
+import * as cookieJars from '../cookieJars';
 import * as apps from '../applications';
 import * as replacer from '../replacer';
 import * as memory from '../memory';
@@ -13,6 +14,7 @@ import * as paths from '../paths';
 import * as reporterHelper from '../reporter';
 import * as errors from '../errors';
 import * as inputs from '../inputs';
+import * as mysqlClient from '../mysqlClient';
 import * as playwright from '../playwright';
 import { isStepEnabled } from '../markdownFlows';
 
@@ -134,9 +136,11 @@ const executeStep = async (flow, step, attemptNumber = 0) => {
       // Which step is running, for helpers that report against it -- an
       // input request has to appear under the step that asked for it
       stepId: step.id,
-      // Which browser session the step browses in, and whether it is the one
-      // that ends it. Both are the step's own keys, passed through untouched
-      // so an application only has to hand its context to `playwright.run`
+      // Who is acting in the step, and whether this step is their last: the
+      // browser session it browses in, and the cookie jar its requests go
+      // through. Both are the step's own keys, passed through untouched so an
+      // application only has to hand its context to `playwright.run` or to
+      // `httpClient`
       session: step.session,
       closeSession: step.closeSession
     },
@@ -402,6 +406,15 @@ const processor = async (flow, opts) => {
           flow.steps[i].execution.status = 'passed';
         }
         flow.reporter.stepUpdate(id);
+
+        // `closeSession` ends the session for `httpClient` as it does for the
+        // browser: the cookies this application kept for it are forgotten, so
+        // a later step under the same name starts logged out. Here and not
+        // sooner, because a step that is tried again is the same user trying
+        // again -- and a step that failed ends the flow, which forgets them all
+        if (step.closeSession) {
+          cookieJars.close(application, step.session);
+        }
       } catch (stepError) {
 
         // Uncomment this for extra debugging
@@ -569,15 +582,29 @@ const runExclusive = async (flow, opts) => {
   }
   running = true;
 
+  // A flow starts with no cookies. `release` below empties the jars of the
+  // flow that ended, and this is the same promise kept from the other side:
+  // whatever a helper called outside a run left behind is not this flow's
+  cookieJars.clearAll();
+
   const release = () => {
     // A request nobody answered must not outlive the run that made it: the
     // step waiting on it is gone, and the UI would keep offering the field
     inputs.cancelAll('The flow finished before the input was answered');
 
+    // Nor a database connection: a statement a step did not wait for would
+    // hold a headless run open until the server got round to answering it
+    mysqlClient.closeAll();
+
     // Neither must a browser: a session stays open from step to step, and the
     // flow ending is what it was staying open for. Sessions opened with
     // keepOpen are the exception -- they were asked to outlive the run.
     playwright.closeSessions().catch(ex => console.error('Could not close the browser sessions:', ex));
+
+    // Nor the cookies: whoever logged in during this flow is logged out of
+    // the next one, whether it passed or failed. A run that is killed takes
+    // its jars with it -- they never lived anywhere but in this process
+    cookieJars.clearAll();
 
     running = false;
   };
