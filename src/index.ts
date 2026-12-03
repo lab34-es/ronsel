@@ -16,6 +16,7 @@ import * as inputs from './helpers/inputs';
 import * as kafkaClient from './helpers/kafkaClient';
 import * as mimicFiles from './helpers/mimicFiles';
 import * as mqttClient from './helpers/mqttClient';
+import * as mysqlClient from './helpers/mysqlClient';
 import * as pgClient from './helpers/pgClient';
 import * as playwright from './helpers/playwright';
 import * as replacer from './helpers/replacer';
@@ -30,6 +31,7 @@ export type { DescribedError } from './helpers/errors';
 export type { InputRequest, TextOptions } from './helpers/inputs';
 export type { PublishOptions } from './helpers/mqttClient';
 export type { PublishOptions as KafkaPublishOptions } from './helpers/kafkaClient';
+export type { MysqlConnection, MysqlResult } from './helpers/mysqlClient';
 
 export type {
   Context,
@@ -56,6 +58,7 @@ export {
   kafkaClient,
   mimicFiles,
   mqttClient,
+  mysqlClient,
   pgClient,
   playwright,
   replacer,

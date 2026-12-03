@@ -13,6 +13,7 @@ import * as paths from '../paths';
 import * as reporterHelper from '../reporter';
 import * as errors from '../errors';
 import * as inputs from '../inputs';
+import * as mysqlClient from '../mysqlClient';
 import * as playwright from '../playwright';
 import { isStepEnabled } from '../markdownFlows';
 
@@ -573,6 +574,10 @@ const runExclusive = async (flow, opts) => {
     // A request nobody answered must not outlive the run that made it: the
     // step waiting on it is gone, and the UI would keep offering the field
     inputs.cancelAll('The flow finished before the input was answered');
+
+    // Nor a database connection: a statement a step did not wait for would
+    // hold a headless run open until the server got round to answering it
+    mysqlClient.closeAll();
 
     // Neither must a browser: a session stays open from step to step, and the
     // flow ending is what it was staying open for. Sessions opened with
