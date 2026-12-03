@@ -151,6 +151,18 @@ describe('reporter.request', () => {
     expect(out).toContain('***');
   });
 
+  test('shows which cookies went out, and hides what they carry', () => {
+    build().request('get', {
+      url: '/u', options: { headers: { Cookie: 'sid=0123456789abcdef; theme=dark; XSRF-TOKEN=t0k3n-t0k3n-wxyz' } }
+    });
+    const out = printed();
+
+    expect(out).toContain('Cookie');
+    expect(out).toContain('sid=****cdef; theme=****; XSRF-TOKEN=****wxyz');
+    expect(out).not.toContain('0123456789ab');
+    expect(out).not.toContain('dark');
+  });
+
   test('labels a JSON payload as JSON', () => {
     build().request('post', { url: '/u', options: { data: '{"a":1}' } });
     expect(printed()).toContain('JSON Data');
@@ -260,6 +272,90 @@ describe('reporter.response', () => {
     build().response({ status: 200, headers: {}, body: [{ secret: 'abcdefgh' }] }, {});
     expect(printed()).not.toContain('abcdefgh');
   });
+
+  test('shows which cookies a response set and how, and hides what they carry', () => {
+    build().response({
+      status: 200,
+      headers: { 'set-cookie': ['sid=0123456789abcdef; Path=/; HttpOnly; Max-Age=3600', 'theme=dark; Path=/'] },
+      body: null
+    }, {});
+    const out = printed();
+
+    expect(out).toContain('sid=****cdef; Path=/; HttpOnly; Max-Age=3600');
+    expect(out).toContain('theme=****; Path=/');
+    expect(out).not.toContain('0123456789ab');
+  });
+});
+
+describe('reporter.sensitive', () => {
+  const { sensitive } = reporterHelper;
+
+  test('a Cookie header keeps its names and loses its values', () => {
+    expect(sensitive({ Cookie: 'sid=0123456789abcdef; theme=dark' })).toEqual({ Cookie: 'sid=****cdef; theme=****' });
+  });
+
+  test('whatever the capitals of the header', () => {
+    expect(sensitive({ cookie: 'sid=0123456789abcdef' })).toEqual({ cookie: 'sid=****cdef' });
+    expect(sensitive({ COOKIE: 'sid=0123456789abcdef' })).toEqual({ COOKIE: 'sid=****cdef' });
+    expect(sensitive({ 'Set-Cookie': 'sid=0123456789abcdef; Path=/' })).toEqual({ 'Set-Cookie': 'sid=****cdef; Path=/' });
+  });
+
+  test('a long value keeps its last four characters, to tell one session from another', () => {
+    expect(sensitive({ cookie: 'sid=123456789' })).toEqual({ cookie: 'sid=****6789' });
+  });
+
+  test('a short one keeps nothing, not even its length', () => {
+    expect(sensitive({ cookie: 'a=1; b=12345678' })).toEqual({ cookie: 'a=****; b=****' });
+  });
+
+  test('a cookie that was emptied stays visibly empty', () => {
+    expect(sensitive({ 'set-cookie': ['sid=; Max-Age=0; Path=/'] })).toEqual({ 'set-cookie': ['sid=; Max-Age=0; Path=/'] });
+  });
+
+  test('a value with an equals sign in it is hidden whole', () => {
+    expect(sensitive({ cookie: 'jwt=aGVhZGVy.cGF5bG9hZA==' })).toEqual({ cookie: 'jwt=****ZA==' });
+  });
+
+  test('a Set-Cookie header keeps its attributes as they came', () => {
+    expect(sensitive({
+      'set-cookie': ['sid=0123456789abcdef; Domain=example.test; Path=/; Expires=Wed, 01 Apr 2026 10:00:00 GMT; Secure; HttpOnly']
+    })).toEqual({
+      'set-cookie': ['sid=****cdef; Domain=example.test; Path=/; Expires=Wed, 01 Apr 2026 10:00:00 GMT; Secure; HttpOnly']
+    });
+  });
+
+  test('every line of a Set-Cookie list is treated on its own', () => {
+    expect(sensitive({ 'set-cookie': ['a=0123456789; Path=/a', 'b=9876543210; Path=/b'] })).toEqual({
+      'set-cookie': ['a=****6789; Path=/a', 'b=****3210; Path=/b']
+    });
+  });
+
+  test('what is not a pair is left alone', () => {
+    expect(sensitive({ cookie: 'chocolate chip' })).toEqual({ cookie: 'chocolate chip' });
+  });
+
+  test('cookies are found wherever the headers are, however deep', () => {
+    expect(sensitive({ steps: [{ response: { headers: { 'set-cookie': ['sid=0123456789abcdef'] } } }] })).toEqual({
+      steps: [{ response: { headers: { 'set-cookie': ['sid=****cdef'] } } }]
+    });
+  });
+
+  test('a cookie key that holds something other than a header is read as any other value', () => {
+    expect(sensitive({ cookie: { name: 'sid', password: 'abcdefgh' } })).toEqual({
+      cookie: { name: 'sid', password: '****efgh' }
+    });
+    expect(sensitive({ cookie: null, 'set-cookie': [1, 2] })).toEqual({ cookie: null, 'set-cookie': [1, 2] });
+  });
+
+  test('a key that merely mentions cookies is not a cookie header', () => {
+    expect(sensitive({ cookieBanner: 'accepted=yes', cookies: 'a=1' })).toEqual({ cookieBanner: 'accepted=yes', cookies: 'a=1' });
+  });
+
+  test('what was masked before is masked as before', () => {
+    expect(sensitive({ authorization: 'Bearer abcdefghijkl', 'x-api-key': 'abc', plain: 'text' })).toEqual({
+      authorization: '****ijkl', 'x-api-key': '***', plain: 'text'
+    });
+  });
 });
 
 describe('reporter.test', () => {
@@ -342,6 +438,52 @@ describe('reporter.execution and diagram', () => {
 describe('reporter.stepTestError', () => {
   test('is a no-op placeholder', () => {
     expect(build().stepTestError({}, 'message')).toBeUndefined();
+  });
+});
+
+describe('reporter.statement', () => {
+  test('prints the database, the statement and what it did on one line', () => {
+    build().statement({ client: 'mysql', sql: 'SELECT id FROM users WHERE email = ?', rowCount: 3, timing: 12 });
+
+    expect(printed()).toBe('   ⮕  MYSQL SELECT id FROM users WHERE email = ? 3 rows (12 ms)');
+  });
+
+  test('one row is one row', () => {
+    build().statement({ client: 'mysql', sql: 'DELETE FROM users WHERE id = ?', rowCount: 1 });
+
+    expect(printed()).toBe('   ⮕  MYSQL DELETE FROM users WHERE id = ? 1 row');
+  });
+
+  test('a statement written over several lines is printed on one', () => {
+    build().statement({ client: 'mysql', sql: 'SELECT id\n  FROM users\n\n WHERE email = ?  ', rowCount: 0 });
+
+    expect(printed()).toContain('MYSQL SELECT id FROM users WHERE email = ? 0 rows');
+  });
+
+  test('a long statement is cut, not wrapped', () => {
+    build().statement({ client: 'mysql', sql: `INSERT INTO users VALUES ${'(?, ?), '.repeat(80)}`, rowCount: 80 });
+
+    const [line] = printed().split('\n');
+    expect(line).toContain('… 80 rows');
+    expect(line.length).toBeLessThan(240);
+  });
+
+  test('a file says how many statements it ran', () => {
+    build().statement({ client: 'mysql', sql: 'file seed.sql', statements: 14, timing: 30 });
+    build().statement({ client: 'mysql', sql: 'file one.sql', statements: 1 });
+
+    expect(printed()).toBe('   ⮕  MYSQL file seed.sql 14 statements (30 ms)\n   ⮕  MYSQL file one.sql 1 statement');
+  });
+
+  test('a statement that failed says why instead of how many rows', () => {
+    build().statement({ client: 'mysql', sql: 'INSERT INTO users (email) VALUES (?)', error: 'ER_DUP_ENTRY', rowCount: 0, timing: 4 });
+
+    expect(printed()).toBe('   ⮕  MYSQL INSERT INTO users (email) VALUES (?)  ER_DUP_ENTRY  (4 ms)');
+  });
+
+  test('tolerates an entry with nothing in it', () => {
+    expect(() => build().statement({})).not.toThrow();
+    expect(printed()).toBe('   ⮕  SQL ');
   });
 });
 

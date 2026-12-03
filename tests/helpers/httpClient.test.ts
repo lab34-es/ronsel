@@ -1,5 +1,6 @@
 import axios from 'axios';
 import * as httpClient from '../../src/helpers/httpClient';
+import * as cookieJars from '../../src/helpers/cookieJars';
 import { createReporterMock } from '../mocks/reporter.mock';
 
 // Mock axios
@@ -523,6 +524,291 @@ describe('httpClient', () => {
           timing: expect.any(Number)
         })
       );
+    });
+  });
+
+  describe('Cookies', () => {
+    /** A response, with its headers the way axios really hands them over. */
+    const answering = (setCookie?: string[]) => ({
+      headers: {
+        get: (name: string) => (name === 'set-cookie' ? setCookie : 'application/json')
+      },
+      status: 200,
+      data: { ok: true }
+    });
+
+    afterEach(() => cookieJars.clearAll());
+
+    it('should give axios exactly what it always did when cookies were not asked for', async () => {
+      (axios.request as jest.Mock).mockResolvedValue(answering(['sid=abc123; Path=/']));
+
+      await httpClient.get(ctx, '/test', { headers: { Cookie: 'by=hand' }, timeout: 500 });
+      await httpClient.get(ctx, '/test');
+
+      expect((axios.request as jest.Mock).mock.calls[0][0]).toEqual({
+        url: 'https://api.example.com/test', method: 'GET', headers: { Cookie: 'by=hand' }, timeout: 500
+      });
+      expect((axios.request as jest.Mock).mock.calls[1][0]).toEqual({
+        url: 'https://api.example.com/test', method: 'GET', headers: {}
+      });
+      expect(cookieJars.openJars()).toEqual([]);
+    });
+
+    it('should never hand the cookies and session options to axios', async () => {
+      (axios.request as jest.Mock).mockResolvedValue(answering());
+
+      await httpClient.get(ctx, '/test', { cookies: false, session: 'ada' });
+      await httpClient.get(ctx, '/test', { cookies: true, session: 'ada' });
+
+      (axios.request as jest.Mock).mock.calls.forEach(([request]) => {
+        expect(request).not.toHaveProperty('cookies');
+        expect(request).not.toHaveProperty('session');
+      });
+    });
+
+    it('should add a Cookie header and a redirect hook, and nothing else, when they were', async () => {
+      ctx.env.HTTP_COOKIES = 'true';
+      ctx.name = 'shop';
+      (axios.request as jest.Mock).mockResolvedValue(answering(['sid=abc123; Path=/']));
+
+      await httpClient.get(ctx, '/login');
+      await httpClient.get(ctx, '/test', { skipCertCheck: true, timeout: 500 });
+
+      const [first, second] = (axios.request as jest.Mock).mock.calls.map(([request]) => request);
+
+      expect(first).toEqual({
+        url: 'https://api.example.com/login', method: 'GET', headers: {}, beforeRedirect: expect.any(Function)
+      });
+      expect(second).toEqual({
+        url: 'https://api.example.com/test',
+        method: 'GET',
+        headers: { Cookie: 'sid=abc123' },
+        timeout: 500,
+        beforeRedirect: expect.any(Function)
+      });
+    });
+
+    it('should leave the options object a method passes as it found it', async () => {
+      ctx.env.HTTP_COOKIES = 'true';
+      (axios.request as jest.Mock).mockResolvedValue(answering(['sid=abc123; Path=/']));
+
+      const mine = { headers: { 'x-request-id': 'r-1' } };
+
+      await httpClient.get(ctx, '/login', mine);
+      await httpClient.get(ctx, '/test', mine);
+
+      expect(mine).toEqual({ headers: { 'x-request-id': 'r-1' }, method: 'GET' });
+    });
+
+    it('should keep the cookies of a response whose headers are a plain object', async () => {
+      ctx.env.HTTP_COOKIES = 'true';
+      (axios.request as jest.Mock).mockResolvedValue({
+        headers: { 'Content-Type': 'application/json', 'Set-Cookie': ['sid=abc123; Path=/'] },
+        status: 200,
+        data: {}
+      });
+
+      await httpClient.get(ctx, '/login');
+      await httpClient.get(ctx, '/test');
+
+      expect((axios.request as jest.Mock).mock.calls[1][0].headers).toEqual({ Cookie: 'sid=abc123' });
+    });
+
+    it('should cope with a response that has no headers, or no set-cookie among them', async () => {
+      ctx.env.HTTP_COOKIES = 'true';
+      (axios.request as jest.Mock)
+        .mockResolvedValueOnce({ status: 204, data: '' })
+        .mockResolvedValueOnce({ headers: { 'content-type': 'text/plain' }, status: 200, data: 'ok' });
+
+      await expect(httpClient.get(ctx, '/nothing')).resolves.toEqual([undefined, 204, '']);
+      await expect(httpClient.get(ctx, '/plain')).resolves.toEqual([{ 'content-type': 'text/plain' }, 200, 'ok']);
+
+      expect(httpClient.cookies.all(ctx)).toEqual({});
+    });
+
+    it('should keep the cookies of an error response', async () => {
+      ctx.env.HTTP_COOKIES = 'true';
+      (axios.request as jest.Mock).mockRejectedValueOnce(Object.assign(new Error('Request failed with status code 401'), {
+        response: { headers: { 'set-cookie': ['attempts=1; Path=/'] }, status: 401, data: 'no' }
+      }));
+
+      const [, status] = await httpClient.get(ctx, '/login');
+
+      expect(status).toBe(401);
+      expect(httpClient.cookies.get(ctx, 'attempts')).toBe('1');
+    });
+
+    it('should fail as before when there was no response at all', async () => {
+      ctx.env.HTTP_COOKIES = 'true';
+      (axios.request as jest.Mock).mockRejectedValueOnce(new Error('socket hang up'));
+
+      await expect(httpClient.get(ctx, '/login')).rejects.toThrow('socket hang up');
+    });
+
+    it('should treat an empty Cookie header as no header', async () => {
+      ctx.env.HTTP_COOKIES = 'true';
+      (axios.request as jest.Mock).mockResolvedValue(answering(['sid=abc123; Path=/']));
+
+      await httpClient.get(ctx, '/login', { headers: { Cookie: null } });
+      await httpClient.get(ctx, '/test', { headers: { Cookie: null } });
+
+      const [first, second] = (axios.request as jest.Mock).mock.calls.map(([request]) => request);
+
+      expect(first.headers).toEqual({});
+      expect(second.headers).toEqual({ Cookie: 'sid=abc123' });
+    });
+
+    describe('the redirect hook', () => {
+      /** Make a request with a jar and hand back the hook axios was given. */
+      const hookOf = async (options: Record<string, any> = {}) => {
+        ctx.env.HTTP_COOKIES = 'true';
+        (axios.request as jest.Mock).mockResolvedValue(answering());
+
+        await httpClient.get(ctx, '/login', options);
+
+        const calls = (axios.request as jest.Mock).mock.calls;
+        return calls[calls.length - 1][0].beforeRedirect;
+      };
+
+      it('should keep what the redirect set and give the next hop its cookies', async () => {
+        const beforeRedirect = await hookOf();
+        const redirect = { href: 'https://api.example.com/home', headers: {} as Record<string, string> };
+
+        beforeRedirect(
+          redirect,
+          { headers: { 'set-cookie': ['sid=abc123; Path=/'] }, statusCode: 302 },
+          { url: 'https://api.example.com/login', method: 'GET', headers: {} }
+        );
+
+        expect(redirect.headers).toEqual({ Cookie: 'sid=abc123' });
+      });
+
+      it('should take the cookies of the redirect for the request URL when the hop does not say its own', async () => {
+        const beforeRedirect = await hookOf();
+        const redirect = { href: 'https://api.example.com/home', headers: {} as Record<string, string> };
+
+        beforeRedirect(redirect, { headers: { 'set-cookie': 'sid=abc123; Path=/' } }, undefined);
+
+        expect(redirect.headers).toEqual({ Cookie: 'sid=abc123' });
+      });
+
+      it('should replace the Cookie header the transport carried over, under the name it had', async () => {
+        const beforeRedirect = await hookOf();
+        const redirect = { href: 'https://api.example.com/home', headers: { cookie: 'sid=stale' } as Record<string, string> };
+
+        beforeRedirect(redirect, { headers: { 'set-cookie': ['sid=fresh; Path=/'] } }, { url: 'https://api.example.com/login' });
+
+        expect(redirect.headers).toEqual({ cookie: 'sid=fresh' });
+      });
+
+      it('should send a hop with nothing to carry without a Cookie header', async () => {
+        const beforeRedirect = await hookOf();
+        const redirect = { href: 'https://elsewhere.example.org/arrive', headers: { Cookie: 'sid=stale' } as Record<string, string> };
+
+        beforeRedirect(redirect, { headers: {} }, { url: 'https://api.example.com/login' });
+
+        expect(redirect.headers).toEqual({});
+      });
+
+      it('should cope with a redirect that says next to nothing about itself', async () => {
+        const beforeRedirect = await hookOf();
+        const redirect: Record<string, any> = {};
+
+        expect(() => beforeRedirect(redirect, undefined, undefined)).not.toThrow();
+        expect(redirect.headers).toEqual({});
+      });
+
+      it('should hand what the method wrote on only while the transport kept it', async () => {
+        const beforeRedirect = await hookOf({ headers: { Cookie: 'debug=1' } });
+
+        const sameHost = { href: 'https://api.example.com/home', headers: { Cookie: 'debug=1' } as Record<string, string> };
+        beforeRedirect(sameHost, { headers: {} }, { url: 'https://api.example.com/login' });
+        expect(sameHost.headers).toEqual({ Cookie: 'debug=1' });
+
+        // The transport drops the header when a redirect leaves the host
+        const away = { href: 'https://elsewhere.example.org/arrive', headers: {} as Record<string, string> };
+        beforeRedirect(away, { headers: {} }, { url: 'https://api.example.com/home' });
+        expect(away.headers).toEqual({});
+
+        // ...and coming back does not bring it back
+        const back = { href: 'https://api.example.com/home', headers: {} as Record<string, string> };
+        beforeRedirect(back, { headers: {} }, { url: 'https://elsewhere.example.org/arrive' });
+        expect(back.headers).toEqual({});
+      });
+
+      it('should call the hook the method passed, and return what it returns', async () => {
+        const theirs = jest.fn().mockReturnValue('theirs');
+        const beforeRedirect = await hookOf({ beforeRedirect: theirs });
+
+        const redirect = { href: 'https://api.example.com/home', headers: {} };
+        const response = { headers: {} };
+        const request = { url: 'https://api.example.com/login' };
+
+        expect(beforeRedirect(redirect, response, request)).toBe('theirs');
+        expect(theirs).toHaveBeenCalledWith(redirect, response, request);
+      });
+
+      it('should store the final response against the URL the redirects ended on', async () => {
+        ctx.env.HTTP_COOKIES = 'true';
+        (axios.request as jest.Mock).mockImplementationOnce(async (request) => {
+          request.beforeRedirect(
+            { href: 'https://api.example.com/account/home', headers: {} },
+            { headers: {} },
+            { url: 'https://api.example.com/login' }
+          );
+          // No Path: the cookie belongs to the folder of the URL that set it
+          return answering(['area=account']);
+        });
+
+        await httpClient.get(ctx, '/login');
+
+        expect(httpClient.cookies.list(ctx)).toEqual([expect.objectContaining({ name: 'area', path: '/account' })]);
+      });
+    });
+
+    describe('httpClient.cookies', () => {
+      beforeEach(() => {
+        ctx.name = 'shop';
+      });
+
+      it('should read, list, set and clear the jar of the step', () => {
+        httpClient.cookies.set(ctx, 'locale', 'en');
+        httpClient.cookies.set(ctx, 'area', 'admin', { path: '/admin' });
+
+        expect(httpClient.cookies.get(ctx, 'locale')).toBe('en');
+        expect(httpClient.cookies.all(ctx)).toEqual({ locale: 'en', area: 'admin' });
+        expect(httpClient.cookies.list(ctx).map(cookie => [cookie.name, cookie.path])).toEqual([
+          ['locale', '/'], ['area', '/admin']
+        ]);
+
+        expect(httpClient.cookies.clear(ctx)).toBe(true);
+        expect(httpClient.cookies.all(ctx)).toEqual({});
+        expect(httpClient.cookies.clear(ctx)).toBe(false);
+      });
+
+      it('should reach the jar of another session when asked to', () => {
+        httpClient.cookies.set(ctx, 'locale', 'nl', { session: 'grace' });
+
+        expect(httpClient.cookies.get(ctx, 'locale')).toBeUndefined();
+        expect(httpClient.cookies.get(ctx, 'locale', { session: 'grace' })).toBe('nl');
+        expect(httpClient.cookies.all(ctx, { session: 'grace' })).toEqual({ locale: 'nl' });
+        expect(httpClient.cookies.list(ctx, { session: 'grace' })).toHaveLength(1);
+        expect(httpClient.cookies.clear(ctx, { session: 'grace' })).toBe(true);
+      });
+
+      it('should work whether or not requests use the jar', async () => {
+        // Reading and planting are explicit: they do not wait for HTTP_COOKIES
+        httpClient.cookies.set(ctx, 'locale', 'en');
+        (axios.request as jest.Mock).mockResolvedValue(answering());
+
+        await httpClient.get(ctx, '/without');
+        await httpClient.get(ctx, '/with', { cookies: true });
+
+        const [without, withJar] = (axios.request as jest.Mock).mock.calls.map(([request]) => request);
+
+        expect(without.headers).toEqual({});
+        expect(withJar.headers).toEqual({ Cookie: 'locale=en' });
+      });
     });
   });
 });
