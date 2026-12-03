@@ -44,21 +44,23 @@ jest.mock('../src/helpers/project', () => ({
   isInstalled: jest.fn(() => true),
   install: jest.fn().mockResolvedValue(undefined)
 }));
-jest.mock('../src/helpers/remote/config', () => ({
-  agentIdentity: jest.fn(),
-  brokerSettings: jest.fn()
+jest.mock('../src/helpers/browsers', () => ({
+  ensure: jest.fn().mockResolvedValue({ status: 'ready', browsers: [] })
 }));
-jest.mock('../src/helpers/remote/broker', () => ({ connect: jest.fn() }));
-jest.mock('../src/helpers/remote/agent', () => ({
-  start: jest.fn(),
-  will: jest.fn(() => ({ topic: 'flows/agents/a1/status', payload: {}, retain: true }))
+// What an editor talks to. Whether the process has a channel at all is the
+// case's to say: a jest worker has one of its own
+jest.mock('../src/helpers/ipc', () => ({
+  channel: jest.fn(),
+  run: jest.fn(),
+  flush: jest.fn().mockResolvedValue(undefined)
 }));
-jest.mock('../src/helpers/remote/client', () => ({ run: jest.fn() }));
-jest.mock('../src/helpers/remote/terminal', () => ({
-  describe: jest.fn((event) => (event === 'remote:job' ? '  agent: line' : null)),
-  prompt: jest.fn()
+// The API picks its own port, so the URL is whatever it hands back
+jest.mock('../src/api', () => ({ start: jest.fn().mockResolvedValue('http://127.0.0.1:3457') }));
+// No test run opens a browser; whether one would be is decided here
+jest.mock('../src/helpers/browser', () => ({
+  wanted: jest.fn(() => true),
+  open: jest.fn(() => true)
 }));
-jest.mock('../src/api', () => ({ start: jest.fn().mockResolvedValue(undefined) }));
 
 const spawn = jest.fn();
 jest.mock('child_process', () => ({ ...jest.requireActual('child_process'), spawn: (...a: any[]) => spawn(...a) }));
@@ -76,18 +78,25 @@ import * as testRuns from '../src/helpers/testRuns';
 import * as bases from '../src/helpers/bases';
 import * as envTransfer from '../src/helpers/envTransfer';
 import * as project from '../src/helpers/project';
+import * as browsers from '../src/helpers/browsers';
 import * as api from '../src/api';
-import * as remoteConfig from '../src/helpers/remote/config';
-import * as remoteBroker from '../src/helpers/remote/broker';
-import * as remoteAgent from '../src/helpers/remote/agent';
-import * as remoteClient from '../src/helpers/remote/client';
-import * as remoteTerminal from '../src/helpers/remote/terminal';
+import * as browser from '../src/helpers/browser';
+import * as ipc from '../src/helpers/ipc';
 
 /** Import cli.ts fresh and let its async main() settle. */
 const runCli = async () => {
   jest.isolateModules(() => { require('../src/cli'); });
   await new Promise(resolve => setImmediate(resolve));
 };
+
+/** The flow document every case runs, when a case runs one at all. */
+const FLOW = '# t\n\n```step\napplication: a\nmethod: b\n```\n';
+
+// Captured before anything spies on it. Only the flow document is faked
+// below: a blanket mock also answers the reads jest itself makes while it
+// transforms a module inside a test, which ends with its own tooling being
+// parsed as markdown.
+const readFileSync = fs.readFileSync;
 
 const logged = () => (console.log as jest.Mock).mock.calls.map(c => c.join(' ')).join('\n');
 const errored = () => (console.error as jest.Mock).mock.calls.map(c => c.join(' ')).join('\n');
@@ -105,11 +114,19 @@ beforeEach(() => {
   });
   (project.ensureGitignore as jest.Mock).mockReturnValue([]);
   (project.isInstalled as jest.Mock).mockReturnValue(true);
+  // clearAllMocks forgets the calls, not the implementations: a case that made
+  // one of these fail would otherwise make every case after it fail too
+  (project.install as jest.Mock).mockResolvedValue(undefined);
+  (browsers.ensure as jest.Mock).mockResolvedValue({ status: 'ready', browsers: [] });
   (paths.contextDir as jest.Mock).mockImplementation(async (p: string) => `/ctx/${p}`);
   (applications.loadAll as jest.Mock).mockResolvedValue(undefined);
   (flows.listCapabilities as jest.Mock).mockResolvedValue(undefined);
   jest.spyOn(fs, 'existsSync').mockReturnValue(true);
-  jest.spyOn(fs, 'readFileSync').mockReturnValue('# t\n\n```step\napplication: a\nmethod: b\n```\n' as any);
+  jest.spyOn(fs, 'readFileSync').mockImplementation(((file: any, ...rest: any[]) => (
+    typeof file === 'string' && /\.(md|markdown)$/i.test(file)
+      ? FLOW
+      : (readFileSync as any)(file, ...rest)
+  )) as any);
   (markdownFlows.toFlow as jest.Mock).mockReturnValue({ title: 't', steps: [] });
   // What the flow needs before it can run: every case but the one that
   // checks it has it
@@ -210,6 +227,34 @@ describe('cli with nothing to run', () => {
     await runCli();
 
     expect(spawn).not.toHaveBeenCalled();
+  });
+
+  test('opens the browser on the URL the API settled on, not on a guess', async () => {
+    ARGV = {};
+
+    await runCli();
+
+    expect(browser.wanted).toHaveBeenCalledWith({ open: true });
+    expect(browser.open).toHaveBeenCalledWith('http://127.0.0.1:3457');
+  });
+
+  test('--no-open starts the UI and leaves the browser alone', async () => {
+    ARGV = { open: false };
+    (browser.wanted as jest.Mock).mockReturnValueOnce(false);
+
+    await runCli();
+
+    expect(api.start).toHaveBeenCalled();
+    expect(browser.wanted).toHaveBeenCalledWith({ open: false });
+    expect(browser.open).not.toHaveBeenCalled();
+  });
+
+  test('--port and --host are handed to the API as they were written', async () => {
+    ARGV = { port: '4000', host: true };
+
+    await runCli();
+
+    expect(api.start).toHaveBeenCalledWith({ port: '4000', host: true });
   });
 });
 
@@ -316,6 +361,35 @@ describe('cli start', () => {
     expect(errored()).toContain('npm run ronsel');
     expect(api.start).not.toHaveBeenCalled();
     expect(process.exit).toHaveBeenCalledWith(1);
+  });
+
+  test('the playwright browsers are looked for, with nothing said about them', async () => {
+    ARGV = { _: ['start'] };
+
+    await runCli();
+
+    expect(browsers.ensure).toHaveBeenCalledWith({ install: undefined });
+    expect(api.start).toHaveBeenCalled();
+  });
+
+  test('--install-browsers and --no-install-browsers answer before the question', async () => {
+    ARGV = { _: ['start'], 'install-browsers': 'all' };
+    await runCli();
+    expect(browsers.ensure).toHaveBeenCalledWith({ install: 'all' });
+
+    ARGV = { _: ['start'], installBrowsers: false };
+    await runCli();
+    expect(browsers.ensure).toHaveBeenLastCalledWith({ install: false });
+  });
+
+  test('a browser check that goes wrong never keeps the UI from starting', async () => {
+    ARGV = { _: ['start'] };
+    (browsers.ensure as jest.Mock).mockRejectedValue(new Error('no idea'));
+
+    await runCli();
+
+    expect((console.warn as jest.Mock).mock.calls.join(' ')).toContain('Skipping the browser check: no idea');
+    expect(api.start).toHaveBeenCalled();
   });
 
   test('any other word is not a command', async () => {
@@ -525,6 +599,77 @@ describe('cli --file', () => {
   });
 });
 
+describe('cli --file, more than once', () => {
+  test('is refused: one flow per run, several are a view', async () => {
+    ARGV = { file: ['flows/a.md', 'flows/b.md'], env: 'local' };
+
+    await runCli();
+
+    expect(errored()).toContain('--file names one flow');
+    expect(runner.run).not.toHaveBeenCalled();
+  });
+});
+
+describe('cli --ipc', () => {
+  const LINK = { send: jest.fn(), onMessage: jest.fn(), onDisconnect: jest.fn() };
+
+  beforeEach(() => {
+    (ipc.channel as jest.Mock).mockReturnValue(LINK);
+    (ipc.run as jest.Mock).mockResolvedValue(0);
+  });
+
+  test('hands every file named to the run, over the channel, and exits with its code', async () => {
+    ARGV = { ipc: true, file: ['flows/a.md', 'flows/b.md'], env: 'local', context: '/ctx' };
+    (ipc.run as jest.Mock).mockResolvedValue(1);
+
+    await runCli();
+
+    expect(ipc.run).toHaveBeenCalledWith({
+      files: ['flows/a.md', 'flows/b.md'],
+      view: null,
+      folder: '',
+      environment: 'local'
+    }, LINK);
+    expect(ipc.flush).toHaveBeenCalled();
+    expect(process.exit).toHaveBeenCalledWith(1);
+    // The classic run of a file never starts: the editor's run replaces it
+    expect(runner.run).not.toHaveBeenCalled();
+    expect(testRuns.single).not.toHaveBeenCalled();
+  });
+
+  test('runs a view too', async () => {
+    ARGV = { ipc: true, view: 'smoke-tests', folder: 'payments', env: 'uat' };
+
+    await runCli();
+
+    expect(ipc.run).toHaveBeenCalledWith(
+      { files: [], view: 'smoke-tests', folder: 'payments', environment: 'uat' },
+      LINK
+    );
+    expect(process.exit).toHaveBeenCalledWith(0);
+    expect(testRuns.runViewFromCli).not.toHaveBeenCalled();
+  });
+
+  test('a file named once is a list of one', async () => {
+    ARGV = { ipc: true, file: 'flows/a.md', env: 'local' };
+
+    await runCli();
+
+    expect((ipc.run as jest.Mock).mock.calls[0][0].files).toEqual(['flows/a.md']);
+  });
+
+  test('is refused by a process nobody started with a channel', async () => {
+    ARGV = { ipc: true, file: 'flows/a.md', env: 'local' };
+    (ipc.channel as jest.Mock).mockReturnValue(null);
+
+    await runCli();
+
+    expect(errored()).toContain('IPC channel');
+    expect(process.exit).toHaveBeenCalledWith(1);
+    expect(ipc.run).not.toHaveBeenCalled();
+  });
+});
+
 describe('cli --view', () => {
   test('requires an environment', async () => {
     ARGV = { view: 'smoke-tests' };
@@ -687,162 +832,6 @@ describe('cli --import-env', () => {
 
     expect(logged()).toContain('--import-env');
     expect(logged()).toContain('--dry-run');
-  });
-});
-
-describe('cli --agent', () => {
-  const identity = { id: 'agent-ourense', publicKey: 'PUB', privateKey: 'PRIV', fingerprint: 'aa:bb' };
-  const connection = {
-    publish: jest.fn(), subscribe: jest.fn(), onClose: jest.fn(), onReconnect: jest.fn(), end: jest.fn()
-  };
-
-  beforeEach(() => {
-    (paths.contextRoot as jest.Mock).mockResolvedValue('/ctx');
-    (remoteConfig.agentIdentity as jest.Mock).mockResolvedValue(identity);
-    (remoteConfig.brokerSettings as jest.Mock).mockResolvedValue({
-      url: 'mqtts://mqtt.example:443', username: 'agent-ourense', password: 'pw'
-    });
-    (remoteBroker.connect as jest.Mock).mockResolvedValue(connection);
-    (remoteAgent.start as jest.Mock).mockResolvedValue({ stop: jest.fn() });
-  });
-
-  test('connects under its name, with a last will, and waits for jobs', async () => {
-    ARGV = { agent: true, 'agent-id': 'agent-ourense', broker: 'mqtts://mqtt.example:443', username: 'agent-ourense', password: 'pw' };
-    await runCli();
-
-    expect(remoteConfig.agentIdentity).toHaveBeenCalledWith('agent-ourense');
-    expect(remoteConfig.brokerSettings).toHaveBeenCalledWith({ url: 'mqtts://mqtt.example:443', username: 'agent-ourense', password: 'pw' });
-    expect(applications.loadAll).toHaveBeenCalled();
-    expect(remoteBroker.connect).toHaveBeenCalledWith(expect.objectContaining({
-      url: 'mqtts://mqtt.example:443', clientId: 'flows-agent-agent-ourense', will: expect.objectContaining({ retain: true })
-    }));
-    expect(remoteAgent.start).toHaveBeenCalledWith({ identity, connection });
-
-    const out = logged();
-    expect(out).toContain('Public key:  PUB');
-    expect(out).toContain('Fingerprint: aa:bb');
-    expect(out).toContain('Waiting for jobs');
-    expect(process.exit).not.toHaveBeenCalled();
-  });
-
-  test('the camelCase spelling of --agent-id is the same flag', async () => {
-    ARGV = { agent: true, agentId: 'agent-vigo' };
-    await runCli();
-    expect(remoteConfig.agentIdentity).toHaveBeenCalledWith('agent-vigo');
-  });
-
-  test('a missing name or broker is fatal, before anything connects', async () => {
-    (remoteConfig.agentIdentity as jest.Mock).mockRejectedValue(new Error('No agent name'));
-    ARGV = { agent: true };
-    await runCli();
-    expect(errored()).toContain('No agent name');
-    expect(remoteBroker.connect).not.toHaveBeenCalled();
-    expect(process.exit).toHaveBeenCalledWith(1);
-  });
-
-  test('a broker that refuses the connection is fatal', async () => {
-    (remoteBroker.connect as jest.Mock).mockRejectedValue(new Error('Could not connect to mqtts://mqtt.example:443: Not authorized'));
-    ARGV = { agent: true };
-    await runCli();
-    expect(errored()).toContain('Not authorized');
-    expect(remoteAgent.start).not.toHaveBeenCalled();
-    expect(process.exit).toHaveBeenCalledWith(1);
-  });
-});
-
-describe('cli --remote', () => {
-  const passed = {
-    id: 'job-1',
-    dir: '/ctx/test-runs/run-1',
-    warnings: [],
-    testRun: { id: 'run-1', status: 'passed', flows: [{ file: 'a.md', status: 'passed' }] }
-  };
-
-  beforeEach(() => {
-    (remoteClient.run as jest.Mock).mockResolvedValue(passed);
-    (remoteConfig.brokerSettings as jest.Mock).mockResolvedValue({ url: 'mqtts://mqtt.example:443' });
-  });
-
-  test('requires an environment and something to run', async () => {
-    ARGV = { remote: 'agent-ourense', file: 'a.md' };
-    await runCli();
-    expect(errored()).toContain('No environment specified');
-
-    jest.clearAllMocks();
-    ARGV = { remote: 'agent-ourense', env: 'uat' };
-    await runCli();
-    expect(errored()).toContain('Name what to run on the agent');
-    expect(remoteClient.run).not.toHaveBeenCalled();
-  });
-
-  test('runs a flow on the agent and exits with the run', async () => {
-    ARGV = { remote: 'agent-ourense', file: 'a.md', env: 'uat' };
-    await runCli();
-
-    expect(remoteClient.run).toHaveBeenCalledWith(expect.objectContaining({
-      agent: 'agent-ourense', environment: 'uat', file: 'a.md', view: undefined, onInput: remoteTerminal.prompt
-    }));
-
-    // Events are printed through the terminal helper
-    const { onEvent } = (remoteClient.run as jest.Mock).mock.calls[0][0];
-    onEvent('remote:job', { status: 'accepted' });
-    onEvent('flowexecution:update', { topic: 'diagram' });
-    expect(logged()).toContain('  agent: line');
-
-    expect(logged()).toContain('agent-ourense: 1 passed, 0 failed');
-    expect(logged()).toContain('Recorded as test run run-1');
-    expect(process.exit).toHaveBeenCalledWith(0);
-  });
-
-  test('runs a view, scoped to a folder, and stores the broker flags first', async () => {
-    ARGV = {
-      remote: 'agent-ourense', view: 'smoke', folder: 'payments', env: 'uat',
-      broker: 'wss://x/mqtt', username: 'jose', password: 'pw'
-    };
-    await runCli();
-
-    expect(remoteConfig.brokerSettings).toHaveBeenCalledWith({ url: 'wss://x/mqtt', username: 'jose', password: 'pw' });
-    expect(remoteClient.run).toHaveBeenCalledWith(expect.objectContaining({
-      view: 'smoke', folder: 'payments', file: undefined
-    }));
-  });
-
-  test('a broker flag that is not usable is fatal', async () => {
-    (remoteConfig.brokerSettings as jest.Mock).mockRejectedValue(new Error('Broker URL must start with mqtt://'));
-    ARGV = { remote: 'agent-ourense', file: 'a.md', env: 'uat', broker: 'https://x' };
-    await runCli();
-    expect(errored()).toContain('Broker URL must start with');
-    expect(remoteClient.run).not.toHaveBeenCalled();
-  });
-
-  test('a failed flow makes the command exit with it, warnings and all', async () => {
-    (remoteClient.run as jest.Mock).mockResolvedValue({
-      ...passed,
-      warnings: ['2 commit(s) not pushed'],
-      testRun: { id: 'run-2', status: 'failed', flows: [{ file: 'a.md', status: 'failed', error: 'boom' }] }
-    });
-    ARGV = { remote: 'agent-ourense', file: 'a.md', env: 'uat' };
-    await runCli();
-
-    expect((console.warn as jest.Mock).mock.calls.join(' ')).toContain('Warning: 2 commit(s) not pushed');
-    expect(logged()).toContain('failed: a.md — boom');
-    expect(process.exit).toHaveBeenCalledWith(1);
-  });
-
-  test('an agent that cannot take the job is reported', async () => {
-    (remoteClient.run as jest.Mock).mockRejectedValue(new Error('Agent "agent-ourense" is offline'));
-    ARGV = { remote: 'agent-ourense', file: 'a.md', env: 'uat' };
-    await runCli();
-    expect(errored()).toContain('Agent "agent-ourense" is offline');
-    expect(process.exit).toHaveBeenCalledWith(1);
-  });
-
-  test('the help mentions both modes', async () => {
-    ARGV = { help: true };
-    await runCli();
-    expect(logged()).toContain('--agent');
-    expect(logged()).toContain('--remote');
-    expect(logged()).toContain('--broker');
   });
 });
 

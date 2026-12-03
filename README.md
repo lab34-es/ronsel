@@ -26,9 +26,9 @@
 ---
 
 Ronsel is a tool for testing end-to-end flows and behaviours across the systems
-you actually run: HTTP APIs, MQTT topics, PostgreSQL databases and web
-applications. You can run flow from the web UI while you are writing it, from
-the CLI on your machine, and unattended in your CI/CD pipelines.
+you actually run: HTTP APIs, MQTT topics, Kafka events, PostgreSQL and MySQL
+databases and web applications. You can run flow from the web UI while you are writing
+it, from the CLI on your machine, and unattended in your CI/CD pipelines.
 
 A flow is a **Markdown document**. You write whatever you want — headings,
 prose, notes — and mark the executable parts as ` ```step ` code blocks. Run
@@ -74,36 +74,43 @@ test:
   versioned in your own git repository.
 - **Notebook-style web UI.** Live status per flow, folder views you can sort and
   filter, and per-step execution details.
+- **Runs from VS Code.** A play button on every flow, a check or a cross on every
+  step, and every execution in a panel next to the terminal -- for the flows of
+  the repository you are in, or of another one.
 - **Write flows with AI.** Describe a scenario and get a flow built from your own
   applications — with local Ollama, Google Gemini or Anthropic.
 - **Assertions built in.** Assert status and body, including JavaScript
   expressions, and reuse the same flows in CI/CD through the CLI.
 - **Mimic dependencies.** Fake what a dependency answers so failure scenarios
   can be reproduced locally.
-- **Multi-protocol.** HTTP APIs, MQTT (including asynchronous, out-of-band
-  assertions), PostgreSQL and browser automation via Playwright.
+- **Multi-protocol.** HTTP APIs, MQTT and Kafka (publishing, and asserting on
+  what arrives asynchronously, out of band — Avro included, through a schema
+  registry), PostgreSQL, MySQL and browser automation via Playwright.
 - **Random data on every run.** A large set of replacers for ids, dates and
   fake data.
 - **Secrets stay out of the repo.** One env file per application per
-  environment, kept in your context folder. An environment exists as soon as
+  environment, kept in your context folder — MQTT and Kafka listeners included,
+  which take their broker and credentials from an application's env file. An environment exists as soon as
   one application declares it, and a run only asks for the files of the
   applications its flow actually uses.
 - **Onboarding in one paste.** Export whichever applications, environments and
   variables a teammate needs as a single YAML document; importing it creates
   the env files they are missing and fills in the rest.
-- **Batteries included.** Example applications and flows are seeded on first run.
+- **Batteries included.** Example applications and flows are seeded on the
+  first run in an empty folder — MQTT and Kafka ones among them, which need a
+  local broker (one `docker run` each, in the flows themselves).
 
 ## Install
 
 Requires Node.js `>= 24.0.0` (the current active LTS line).
 
 ```bash
-npx ronsel start   # in the folder the flows should live in
+npx ronsel start   # in an empty folder, where the flows should live
 ```
 
 That turns the folder into a project: a context with the example flows and
-applications, and a `package.json` that depends on ronsel and carries the
-command as a script. From then on -- for you, and for anybody who clones the
+applications -- those because the folder was empty -- and a `package.json` that
+depends on ronsel and carries the command as a script. From then on -- for you, and for anybody who clones the
 folder -- the whole thing is:
 
 ```bash
@@ -117,13 +124,16 @@ Nothing has to be installed globally. If you would rather have it on the PATH:
 npm install -g ronsel
 ```
 
-Browser automation needs one extra step: Playwright ships with the package but
-its browsers do not, so download them once before running a flow that drives a
-browser.
+Browser automation needs one extra download: Playwright ships with the package
+but the browsers it drives do not. `ronsel start` looks for them, offers to
+fetch them and does it in the background, so there is usually nothing to do
+here. To take the question out of it, or to do it by hand later:
 
 ```bash
-npx playwright install          # all three browsers
-npx playwright install chromium # or just the one you use
+ronsel start --install-browsers     # chromium, without asking
+ronsel start --install-browsers all # the three of them
+npx playwright install chromium     # or by hand, whenever
+npx playwright install              # ... all three
 ```
 
 See [Quick start](https://ronsel.lab34.es/docs/quick-start/) for the first-run
@@ -133,8 +143,11 @@ walkthrough.
 
 ```bash
 ronsel start                                     # make this folder a ronsel project, and start
-ronsel                                           # web UI on http://localhost:3001
+ronsel                                           # web UI, and the browser opened on it
 ronsel --context ~/my-flows                      # ... on another folder
+ronsel --port 4000                               # start looking for a free port there
+ronsel --host                                    # let the rest of the network in (read on)
+ronsel --no-open                                 # start it, leave the browser alone
 ronsel --file flows/my-flow.md --env production  # run a flow headlessly
 ronsel --view smoke-tests --env production       # run every flow a saved view matches
 ronsel --import-env env.yaml --view smoke --env uat  # load the env variables, then run
@@ -145,10 +158,21 @@ ronsel --help
 
 `ronsel start` is the first command: it furnishes the folder, writes the
 `package.json` that pins this version and carries `npm run ronsel`, runs
-`npm install` and then starts the UI. Everything it writes is additive -- an
-existing `package.json` keeps its formatting and every key it had, and the
-examples are seeded once and never restored. `--no-install` writes the files
-and leaves the install to somebody else.
+`npm install` and then starts the UI. The example flows and applications are
+copied in only when the folder was empty; a folder that already holds anything
+gets `flows/`, `applications/`, the generated `tsconfig.json` and the project
+files, and no examples. It says which of the two happened. Everything it writes
+is additive -- an existing `package.json` keeps its formatting and every key it
+had, and the examples, once in, are never restored. `--no-install` writes the
+files and leaves the install to somebody else.
+
+It also looks for Playwright's browsers, which are not part of `npm install`,
+and offers to download the one the examples use. The download runs in the
+background — the UI does not wait for it, and its output goes to
+`logs/playwright-install.log` in the context — and a "no" is remembered in
+`config/browsers.json` so the question is asked once. `--install-browsers`
+answers yes in advance (and undoes a remembered no), `--no-install-browsers`
+answers no for this run, and a run with nobody at the terminal is never asked.
 
 Told nothing to run, `ronsel` starts the web UI. Everything it reads and
 writes — flows, applications, environments, test runs — lives in one folder,
@@ -156,6 +180,32 @@ the *context*: either the one `--context` names, or the directory the command
 was run from, which it asks about before settling on it. An empty directory is
 furnished with the example flows and applications on that first start; a
 directory with anything already in it is served exactly as it is.
+
+#### Where it listens, and what it opens
+
+The UI is served on the first free port from 3001 up, so a second context in
+another terminal starts next to the first one instead of failing. `--port` (or
+`PORT`) moves the starting point; the port it settles on is printed as one
+copyable line, always — it is never chosen in silence. Nothing of that is in
+the bundle: the UI talks to whatever origin served it, so the port can move
+freely.
+
+The default browser is opened on that URL, unless `--no-open` says otherwise,
+or `CI` is set, or nobody is watching the terminal.
+
+It listens on `127.0.0.1`, so only this machine can reach it. That is not only
+tidiness: **this API has no authentication of any kind**, and routes of it
+serve the values of the context's env files. `--host` opens it to the network
+on purpose — bare for every interface, or with an address for one of them —
+and says so at start. `HOST` does the same.
+
+```bash
+ronsel --port 4000        # 4000, or the next free one after it
+PORT=4000 ronsel          # the same thing
+ronsel --host             # every interface, with a warning
+ronsel --host 192.168.1.20  # that one
+ronsel --no-open          # no browser
+```
 
 A `--view` is an scopped list of flows that matches criterias you specify via the UI.
 You can get the exact cli command to run scopped filters via the UI.
@@ -169,49 +219,36 @@ write without writing it.
 Full reference: [Test runs](https://ronsel.lab34.es/docs/test-runs/) and
 [Command line](https://ronsel.lab34.es/docs/cli/).
 
-### Running on another machine
+### In VS Code
 
-When the systems under test are only reachable from somewhere else -- a
-machine inside a network you cannot open a port into -- the flows can run
-there while you keep writing them here. Both machines connect *out* to an MQTT
-broker; nothing listens on either side.
+The extension in [`editors/vscode`](editors/vscode) shows flows the way VS Code
+shows tests. Every flows folder of the workspace -- any folder with `flows/` and
+`applications/`, as `ronsel start` makes it -- is in the **Testing** view, and
+each open flow gets a run button in its gutter and in the editor's title bar.
+When it runs, every ` ```step ` block gets its check or its cross, a failed
+assertion opens with what was expected next to what came, and the output lands
+in **Test Results**. Every run, wherever it was started from, is listed in the
+**Ronsel** panel next to the terminal. The environment is picked in the status
+bar; steps that ask for a value ask in an input box; *Debug Flow* runs with the
+debugger attached.
 
-On the machine that can reach the systems, start an agent. It needs a copy of
-the context (a clone of the same repository) and a name the broker knows it
-by:
+<a href=".github/screenshots/vscode-run.webp">
+  <img src=".github/screenshots/vscode-run.webp" alt="A flow run in VS Code: a check on the step that passed, a cross and the expected value on the one that failed, the Testing view on the left and the run in the Ronsel panel" width="900">
+</a>
 
-```bash
-ronsel --context ~/ronsel-agent --agent --agent-id agent-ourense \
-  --broker mqtts://mqtt.example:443 --username agent-ourense --password '...'
-```
+Flows kept in a repository of their own can be run from any other one: add
+their folder with **Ronsel: Add Flows Folder...** (the `ronsel.contexts`
+setting) and they show up next to the workspace's.
 
-The broker address and username are stored in `config/remote.json` and the
-password in the context's `.env`, so the flags are only needed once. The agent
-prints its public key and stays up, waiting for jobs.
+| Flows of another repository | A step asking for a value | Debug Flow |
+| --- | --- | --- |
+| [![The flows of another repository in the Testing view, next to the workspace's, and a run of one of them](.github/screenshots/vscode-contexts.webp)](.github/screenshots/vscode-contexts.webp) | [![A step of a running flow asking for a barcode in an input box](.github/screenshots/vscode-input.webp)](.github/screenshots/vscode-input.webp) | [![A flow run under the debugger, stopped on a breakpoint in an application's code](.github/screenshots/vscode-debug.webp)](.github/screenshots/vscode-debug.webp) |
 
-On your machine, run a flow or a view on it:
-
-```bash
-ronsel --remote agent-ourense --file flows/my-flow.md --env uat
-ronsel --remote agent-ourense --view smoke --env uat
-```
-
-What travels: the commit your context is on (the agent fetches and checks it
-out, so push first), and the values of the env files the flows use, encrypted
-to the agent's key so the broker never sees them. What comes back: every event
-of the run, printed as it happens, a prompt on your terminal when a step asks
-for a value, and the test-run folder, written into your own `test-runs` as if
-it had run here.
-
-The same from the web UI: enter the broker under *Settings → Remote agents*,
-pick an agent in the top bar next to the environment, and the Run buttons send
-the flows there. The run shows up in the notebook and in the test runs as any
-other, questions from steps included.
-
-The agent's key is trusted the first time it is seen and refused if it ever
-changes, the way ssh treats a host key. The broker itself needs TLS, one user
-per machine and an ACL that confines each agent to `flows/agents/<name>/#`;
-any MQTT 5 broker does (EMQX, Mosquitto, HiveMQ).
+It runs the ronsel each flows folder depends on, as `ronsel --ipc`: the run
+reports every step to the editor over the process's IPC channel, and is
+recorded in `test-runs` like any other. Each release attaches the extension's
+`.vsix` to its [GitHub release](https://github.com/lab34-es/ronsel/releases);
+install it with **Extensions: Install from VSIX...**.
 
 ## Documentation
 
@@ -232,6 +269,7 @@ npm run install:frontend # web UI
 
 npm run dev              # API on :3001 + web UI on :3000, both live-reloading
                          # open http://localhost:3000 (:3001 redirects there)
+                         # PORT=3005 npm run dev moves the API and the proxy
 npm run dev:api          # API only, restarted on change (tsx, no build step)
 npm run frontend         # web UI only, Vite dev server with HMR on :3000
 
@@ -245,7 +283,8 @@ npm run audit:ci         # fail if any critical advisory is present
 npm run e2e              # ronsel runs its own flows (build first)
 ```
 
-The frontend has its own config: `npm run lint|typecheck|build --prefix frontend`.
+The frontend has its own config: `npm run lint|typecheck|build --prefix frontend`,
+and so has the VS Code extension: `npm run lint|typecheck|test|package --prefix editors/vscode`.
 
 ### Quality gates
 
@@ -258,8 +297,9 @@ unless all of it passes:
 | Lint | `eslint` over `src/`, `tests/` and `frontend/src/`, clean |
 | Types | `tsc --noEmit` for the package and for the frontend, clean |
 | Coverage | statements, branches, functions and lines of `src/` all **above 80%** |
-| Audit | `npm audit` finds **no critical** advisory in the root or frontend tree |
+| Audit | `npm audit` finds **no critical** advisory in any of the three package trees |
 | Build | `dist/` compiles and `node dist/cli.js --help` runs; the frontend builds |
+| Extension | the VS Code extension lints, type checks, passes its tests and packages |
 | Own flows | ronsel runs the view `cicd-pr-ronsel` of [`e2e/views.yaml`](e2e/views.yaml) against its own compiled CLI and API, and every flow passes |
 
 The threshold lives in [`jest.config.js`](jest.config.js) (`coverageThreshold`),

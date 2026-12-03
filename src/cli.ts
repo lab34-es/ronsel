@@ -9,14 +9,13 @@ import * as applications from './helpers/applications';
  * A command-line interface for running Markdown flow definitions.
  * 
  * Usage:
- *   node cli.js start [--context <dir>] [--no-install]
- *   node cli.js [--context <dir>]
+ *   node cli.js start [--context <dir>] [--no-install] [--install-browsers]
+ *   node cli.js [--context <dir>] [--port <port>] [--host [address]] [--no-open]
  *   node cli.js --file <path-to-flow-file> --env <environment> [--debug] [--help]
  *   node cli.js --view <view> --env <environment> [--folder <folder>]
  *   node cli.js --import-env <path-to-yaml> [--view <view> --env <environment>]
  *   node cli.js --capabilities
- *   node cli.js --agent --agent-id <name> --broker <url> --username <user> --password <secret>
- *   node cli.js --remote <agent> --file <path> --env <environment>
+ *   node cli.js --ipc --file <path> [--file <path>...] --env <environment>
  *
  * Named nothing to run, the command starts the web UI: somebody who did not
  * ask for a flow is here to look at them.
@@ -33,7 +32,19 @@ import * as applications from './helpers/applications';
  *   --folder       Folder of the flows tree the view is scoped to
  *   --context      Context directory. Without it the directory the command
  *                  was run from is used, after asking
+ *   --port         Port to start looking from for the UI (default 3001, or
+ *                  PORT). Busy, the next free one is used
+ *   --host         Address to listen on (default 127.0.0.1, or HOST). On its
+ *                  own it means every interface, which exposes an API that
+ *                  has no authentication
+ *   --no-open      Do not open the browser on the UI
  *   --no-install   With `start`, write the files but do not run npm install
+ *   --install-browsers
+ *                  With `start`, download the browsers playwright drives
+ *                  without asking. A value picks them: `all`, or a comma
+ *                  separated list
+ *   --no-install-browsers
+ *                  Do not download them, and do not ask
  *   --import-env   Path of a YAML export of environment variables: its values
  *                  are written into the context's env files before anything
  *                  runs
@@ -41,8 +52,9 @@ import * as applications from './helpers/applications';
  *                  nothing
  *   --capabilities List all available capabilities of the context
  *   --env          Environment to run the flow in (required for --file/--view)
- *   --agent        Run as an agent: wait on the broker for flows to run here
- *   --remote       Run --file or --view on the named agent instead of here
+ *   --ipc          Report the run to the program that started this process,
+ *                  over its IPC channel: how an editor runs flows. --file can
+ *                  be repeated, and every flow named runs as one test run
  *   --debug        Print debug information including environment variables
  *   --version      Print the installed version and exit
  *   --help         Show this help message
@@ -78,6 +90,8 @@ import * as testRuns from './helpers/testRuns';
 import * as bases from './helpers/bases';
 import * as envTransfer from './helpers/envTransfer';
 import * as project from './helpers/project';
+import * as browsers from './helpers/browsers';
+import * as browser from './helpers/browser';
 
 /**
  * Print error message and exit with error code
@@ -97,26 +111,26 @@ function showHelp() {
 Ronsel CLI Tool v${packageJson.version}
 
 Usage:
-  ronsel start [--context <context>] [--no-install]
-  ronsel [--context <context>]
+  ronsel start [--context <context>] [--no-install] [--install-browsers]
+  ronsel [--context <context>] [--port <port>] [--host [address]] [--no-open]
   ronsel --file <path-to-flow-file> --env <environment> [--debug] [--help]
   ronsel --view <view> --env <environment> [--folder <folder>]
   ronsel --import-env <path-to-yaml> [--view <view> --env <environment>]
-  ronsel --agent --agent-id <name> [--broker <url> --username <user> --password <secret>]
-  ronsel --remote <agent> --file <path-to-flow-file> --env <environment>
-  ronsel --remote <agent> --view <view> --env <environment>
+  ronsel --ipc --file <path-to-flow-file> [--file <path>...] --env <environment>
 
 Told nothing to run, ronsel starts the web UI on the context -- which is the
 whole of the second form above.
 
 Commands:
   start           Make this directory a project of its own. It becomes a
-                  context -- flows, applications and, if it was empty, the
-                  examples -- and gets a package.json that depends on this
-                  exact version of the tool and carries the command as a
-                  script. npm install runs, and the UI starts. From then on
-                  the whole thing is "npm run ronsel", for anybody who clones
-                  the folder, with nothing installed globally
+                  context -- flows and applications -- and gets a package.json
+                  that depends on this exact version of the tool and carries
+                  the command as a script. The example flows and applications
+                  are copied in only when the directory was empty; one that
+                  already holds anything gets the folders and the files and
+                  nothing else. npm install runs, and the UI starts. From then
+                  on the whole thing is "npm run ronsel", for anybody who
+                  clones the folder, with nothing installed globally
 
 Options:
   --file          Path to the flow definition file (.md markdown flow)
@@ -141,19 +155,37 @@ Options:
                   directory the command was run from is used, after asking --
                   and if that directory is empty, it is furnished with the
                   example flows and applications
-  --agent         Run as an agent: connect to the MQTT broker under
-                  --agent-id and run, in this context, the flows other
-                  machines send. The agent's public key is printed at start
-  --remote        Run --file or --view on the named agent rather than on this
-                  machine: the commit this context is on and the env files the
-                  flows use travel to it, and its results land in this
-                  context's test-runs
-  --broker        MQTT broker URL (mqtts://host:port or wss://host/path).
-                  Stored in config/remote.json the first time, with --username;
-                  --password goes to the context's .env. FLOWS_BROKER_URL,
-                  FLOWS_BROKER_USERNAME and FLOWS_BROKER_PASSWORD work too
+  --port          Where the UI listens. A starting point, not a requirement:
+                  3001 by default (or PORT), and if that one is taken the next
+                  free port is used. Whichever it ends up on is printed
+  --host          The address the UI listens on. 127.0.0.1 by default (or
+                  HOST), so only this machine can reach it -- this API has no
+                  authentication and serves the values of the context's env
+                  files. On its own, --host listens on every interface; given
+                  an address, on that one. Either way it says so at start
+  --no-open       Do not open the browser. It is not opened anyway when
+                  nobody is watching the terminal, or when CI is set
+  --ipc           Report the run to the program that started this process,
+                  over its IPC channel, instead of only on the terminal: every
+                  step as it starts and ends, and the questions steps ask.
+                  This is how editors run flows (the VS Code extension), and
+                  it needs a process started with an IPC channel. --file can
+                  be repeated: every flow named runs, as one test run
   --no-install    With "start", write the files and skip the npm install --
                   useful when the folder is installed by something else
+  --install-browsers
+                  With "start", download the browsers playwright drives
+                  without asking first. They are not part of npm install, and
+                  the browser examples need them. On its own it downloads
+                  chromium, which is what the examples use; "all" downloads
+                  the three, and a comma separated list (firefox,webkit) names
+                  them. The download runs in the background, writing to
+                  logs/playwright-install.log in the context, and the UI starts
+                  without waiting for it. Pass it again to undo a "no" that was
+                  remembered from an earlier start
+  --no-install-browsers
+                  Do not download them and do not ask. Just for this run:
+                  answering "no" to the question is what gets remembered
   --debug         Print debug information including environment variables
   --version, -v   Print the installed version and exit
   --help          Show this help message
@@ -164,8 +196,13 @@ keys are configured there, under Settings.
 Examples:
   ronsel start
   ronsel start --context my/new/folder
+  ronsel start --install-browsers
+  ronsel start --install-browsers all
   ronsel
   ronsel --context my/context/folder
+  ronsel --port 4000
+  ronsel --host --port 8080
+  ronsel --no-open
   ronsel --context my/context/folder --file flows/my-flow.md --env production
   ronsel --context my/context/folder --view all-flows --env production
   ronsel --context my/context/folder --view smoke --folder payments --env staging
@@ -173,9 +210,7 @@ Examples:
   ronsel --context my/context/folder --import-env env.yaml --view smoke --env uat
   ronsel --context my/context/folder --import-env env.yaml --dry-run
   ronsel --context my/context/folder --capabilities
-  ronsel --context ~/flows-agent --agent --agent-id agent-ourense --broker mqtts://mqtt.example:443 --username agent-ourense --password s3cret
-  ronsel --remote agent-ourense --file flows/my-flow.md --env production
-  ronsel --remote agent-ourense --view smoke --env uat
+  ronsel --context my/context/folder --ipc --file flows/a.md --file flows/b.md --env local
   `);
   process.exit(0);
 }
@@ -230,11 +265,26 @@ function parseArguments() {
   // down except for `start`, which is a thing to do rather than a thing to run
   const positional = (argv._ || []).map(value => String(value));
 
+  // yargs-parser gives a repeated flag back as a list. Only --ipc runs several
+  // files; everything else reads the first and is told about the rest
+  const files = ([] as unknown[]).concat(argv.file ?? [])
+    .filter(file => typeof file === 'string' && file !== '')
+    .map(String);
+
   return {
     command: positional[0] || null,
     // yargs-parser reads `--no-install` as install: false
     install: argv.install !== false,
-    file: argv.file || null,
+    // The same, for the browsers -- except that this one has three answers:
+    // yes, no, and nothing said, which is the one that asks. A value names the
+    // browsers to download. Both spellings are read, as above
+    installBrowsers: argv.installBrowsers === undefined
+      ? argv['install-browsers']
+      : argv.installBrowsers,
+    file: Array.isArray(argv.file) ? argv.file[0] : (argv.file || null),
+    files,
+    // Report to the program that started this process rather than to a person
+    ipc: Boolean(argv.ipc),
     // `--view` on its own means "the first view of views.yaml"
     view: argv.view === undefined ? null : (typeof argv.view === 'string' ? argv.view : ''),
     folder: typeof argv.folder === 'string' ? argv.folder : '',
@@ -244,15 +294,15 @@ function parseArguments() {
     dryRun: argv.dryRun || argv['dry-run'] || false,
     ai: argv.ai || null, // Removed: kept only to show a helpful error
     capabilities: argv.capabilities || false,
-    // Remote execution: this machine as an agent, or a run sent to one
-    agent: argv.agent || false,
-    agentId: argv.agentId || argv['agent-id'] || null,
-    remote: typeof argv.remote === 'string' ? argv.remote : null,
-    broker: typeof argv.broker === 'string' ? argv.broker : null,
-    username: typeof argv.username === 'string' ? argv.username : null,
-    password: typeof argv.password === 'string' ? argv.password : null,
     env: argv.env || null,
     context: argv.context || null,
+    // Where the UI listens, and whether a browser is opened on it. The port
+    // and the host are handed to the API as they were written -- it is the
+    // one that knows what PORT, HOST and a bare --host mean -- and
+    // yargs-parser reads `--no-open` as open: false
+    port: argv.port,
+    host: argv.host,
+    open: argv.open !== false,
     debug: argv.debug || false,
     help: argv.help || false,
     // Both spellings print the version: --version is what people type, -v is
@@ -424,12 +474,26 @@ async function importEnvironment({ file, dryRun }) {
  * has to boot the API that serves it. Rebuilding from here would need the
  * project sources and a working directory that has them, neither of which an
  * installed copy of the tool can count on.
+ *
+ * The port is not known in advance -- 3001 is only where the API starts
+ * looking -- so the URL it settles on comes back from `start` and is what
+ * gets opened. Nobody here guesses a port.
+ *
+ * @param {Object} [args] - { context, port, host, open }
  */
-async function startServer() {
+async function startServer(args: Record<string, any> = {}) {
   console.log('Starting server...');
 
+  // The context was settled before this ran -- `paths.useContext` -- so all
+  // the API is told here is where to listen
   const api = require('./api');
-  await api.start();
+  const url = await api.start({ port: args.port, host: args.host });
+
+  // Somebody who typed a command to look at their flows wants the browser on
+  // them. A pipeline does not, and neither does a terminal nobody is at
+  if (browser.wanted({ open: args.open })) {
+    browser.open(url);
+  }
 }
 
 /**
@@ -444,7 +508,8 @@ async function startServer() {
  *
  * Everything it writes is additive. An existing package.json keeps its
  * formatting and every key it had; a `ronsel` script that is already there is
- * reported and left alone; the examples are seeded once and never restored.
+ * reported and left alone; the examples go in only when the directory was
+ * empty, and once in they are never restored.
  *
  * @param {Object} args - { context, install }
  */
@@ -478,7 +543,7 @@ async function startProject(args) {
 
   console.log(`Project: ${directory}`);
 
-  // The folders, the tsconfig and -- first time only -- the examples
+  // The folders, the tsconfig and -- in an empty directory only -- the examples
   await bootstrap.initialise();
 
   let manifest;
@@ -523,134 +588,47 @@ async function startProject(args) {
 
   console.log('');
 
-  await startServer();
+  // The browser examples drive a real browser, and playwright's browsers are a
+  // download of their own. This looks for them, offers to fetch them and
+  // leaves that running in the background: the UI is not kept waiting for a
+  // few hundred megabytes, and a folder of HTTP flows never needs them at all.
+  //
+  // The catch is belt and braces -- `ensure` is written never to throw -- and
+  // a UI that did not start over a browser check would be a poor trade
+  await browsers.ensure({ install: args.installBrowsers })
+    .catch(error => console.warn(`Skipping the browser check: ${error.message}`));
+
+  await startServer(args);
 }
 
 /**
- * Run as an agent: sit on the broker and run the flows other machines send.
+ * Run flows for the program that started this process -- an editor -- and
+ * report them over its IPC channel. See helpers/ipc.
  *
- * Nothing about the flows themselves changes on this side -- they run through
- * the same runner, from this context. What the agent adds is the connection
- * and a name.
+ * Everything the run has to say, a failure to start included, goes over the
+ * channel: the editor reads that, and shows the terminal output alongside.
+ * Only a missing channel is said here, since there is nobody else to say it to.
  *
- * @param {Object} args - { agentId, broker, username, password }
+ * @param {Object} args - { files, view, folder, env }
  */
-async function startAgent(args) {
-  const remoteConfig = require('./helpers/remote/config');
-  const brokerHelper = require('./helpers/remote/broker');
-  const agent = require('./helpers/remote/agent');
+async function runOverIpc(args) {
+  const ipc = require('./helpers/ipc');
+  const link = ipc.channel();
 
-  cli.logo(packageJson.version);
-
-  let identity;
-  let settings;
-  try {
-    identity = await remoteConfig.agentIdentity(args.agentId);
-    settings = await remoteConfig.brokerSettings({
-      url: args.broker, username: args.username, password: args.password
-    });
-  }
-  catch (error) {
-    exitWithError(error.message);
+  if (!link) {
+    exitWithError('--ipc reports to the program that started ronsel, and this one was not started with an IPC channel');
     return;
   }
 
-  await bootstrap.ensureTypeScriptConfig();
-  await applications.loadAll();
+  const code = await ipc.run({
+    files: args.files,
+    view: args.view,
+    folder: args.folder,
+    environment: args.env
+  }, link);
 
-  console.log(`Agent:       ${identity.id}`);
-  console.log(`Broker:      ${settings.url}${settings.username ? ` as ${settings.username}` : ''}`);
-  console.log(`Context:     ${await paths.contextRoot()}`);
-  console.log(`Public key:  ${identity.publicKey}`);
-  console.log(`Fingerprint: ${identity.fingerprint}`);
-
-  let connection;
-  try {
-    connection = await brokerHelper.connect({
-      url: settings.url,
-      username: settings.username,
-      password: settings.password,
-      clientId: `flows-agent-${identity.id}`,
-      will: agent.will(identity.id)
-    });
-  }
-  catch (error) {
-    exitWithError(error.message);
-    return;
-  }
-
-  const running = await agent.start({ identity, connection });
-  console.log('\nWaiting for jobs. Ctrl+C to stop.');
-
-  const stop = async () => {
-    console.log('\nStopping...');
-    await running.stop();
-    process.exit(0);
-  };
-
-  process.once('SIGINT', stop);
-  process.once('SIGTERM', stop);
-}
-
-/**
- * Run a flow, or a view, on an agent instead of here.
- *
- * @param {Object} args - { remote, file, view, folder, env, broker, username, password }
- */
-async function runRemote(args) {
-  const remoteConfig = require('./helpers/remote/config');
-  const client = require('./helpers/remote/client');
-  const terminal = require('./helpers/remote/terminal');
-
-  cli.logo(packageJson.version);
-
-  if (args.broker || args.username || args.password) {
-    try {
-      await remoteConfig.brokerSettings({ url: args.broker, username: args.username, password: args.password });
-    }
-    catch (error) {
-      exitWithError(error.message);
-      return;
-    }
-  }
-
-  console.log(`Agent:       ${args.remote}`);
-  console.log(`Environment: ${args.env}`);
-  console.log(args.file ? `Flow:        ${args.file}` : `View:        ${args.view || '(first view)'}`);
-  console.log('');
-
-  let result;
-  try {
-    result = await client.run({
-      agent: args.remote,
-      environment: args.env,
-      file: args.file || undefined,
-      view: args.file ? undefined : args.view,
-      folder: args.folder,
-      onEvent: (event, payload) => {
-        const line = terminal.describe(event, payload);
-        if (line) { console.log(line); }
-      },
-      onInput: terminal.prompt
-    });
-  }
-  catch (error) {
-    exitWithError(error.message);
-    return;
-  }
-
-  result.warnings.forEach(warning => console.warn(`Warning: ${warning}`));
-
-  const { testRun } = result;
-  const passed = (testRun.flows || []).filter(flow => flow.status === 'passed');
-  const failed = (testRun.flows || []).filter(flow => flow.status !== 'passed');
-
-  console.log(`\n${'═'.repeat(60)}`);
-  console.log(`${args.remote}: ${passed.length} passed, ${failed.length} failed`);
-  failed.forEach(flow => console.log(`  failed: ${flow.file}${flow.error ? ` — ${flow.error}` : ''}`));
-  console.log(`Recorded as test run ${testRun.id}`);
-
-  process.exit(testRun.status === 'passed' ? 0 : 1);
+  await ipc.flush();
+  process.exit(code);
 }
 
 /**
@@ -754,7 +732,10 @@ async function main() {
   }
 
   // What was named to run -- and, when nothing was, the UI
-  if (args.ai) {
+  if (args.ipc) {
+    // An editor is driving: it reads the run off the channel, not the terminal
+    await runOverIpc(args);
+  } else if (args.ai) {
     exitWithError(
       'Generating flows with AI is no longer available from the CLI. ' +
       'Start the UI with "ronsel" and use the "Create using AI" ' +
@@ -764,21 +745,6 @@ async function main() {
     // List capabilities
     await flows.listCapabilities();
     process.exit(0);
-  } else if (args.agent) {
-    // Wait on the broker for flows to run here
-    await startAgent(args);
-  } else if (args.remote) {
-    // Run somewhere else, and watch from here
-    if (!args.env) {
-      exitWithError('No environment specified. Use --env <environment>');
-      return;
-    }
-    if (!args.file && args.view === null) {
-      exitWithError('Name what to run on the agent: --file <path-to-flow-file> or --view <view>');
-      return;
-    }
-
-    await runRemote(args);
   } else if (args.view !== null) {
     // Run a whole view: every flow its filters match
     if (!args.env) {
@@ -792,7 +758,13 @@ async function main() {
     if (!args.env) {
       exitWithError('No environment specified. Use --env <environment>');
     }
-    
+
+    // One flow per run here: several, as one test run, is what a view is for
+    if (args.files.length > 1) {
+      exitWithError('--file names one flow. To run several as one test run, save them as a view and use --view');
+      return;
+    }
+
     // Validate file path
     const flowFilePath = await validateFilePath(args.file);
     // Parse the flow file
@@ -839,7 +811,7 @@ async function main() {
   } else {
     // Nothing to run was named: whoever typed this came to look at the flows,
     // not to run one, so the UI is what they get
-    await startServer();
+    await startServer(args);
   }
 }
 
