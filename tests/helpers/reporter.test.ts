@@ -441,6 +441,52 @@ describe('reporter.stepTestError', () => {
   });
 });
 
+describe('reporter.statement', () => {
+  test('prints the database, the statement and what it did on one line', () => {
+    build().statement({ client: 'mysql', sql: 'SELECT id FROM users WHERE email = ?', rowCount: 3, timing: 12 });
+
+    expect(printed()).toBe('   ⮕  MYSQL SELECT id FROM users WHERE email = ? 3 rows (12 ms)');
+  });
+
+  test('one row is one row', () => {
+    build().statement({ client: 'mysql', sql: 'DELETE FROM users WHERE id = ?', rowCount: 1 });
+
+    expect(printed()).toBe('   ⮕  MYSQL DELETE FROM users WHERE id = ? 1 row');
+  });
+
+  test('a statement written over several lines is printed on one', () => {
+    build().statement({ client: 'mysql', sql: 'SELECT id\n  FROM users\n\n WHERE email = ?  ', rowCount: 0 });
+
+    expect(printed()).toContain('MYSQL SELECT id FROM users WHERE email = ? 0 rows');
+  });
+
+  test('a long statement is cut, not wrapped', () => {
+    build().statement({ client: 'mysql', sql: `INSERT INTO users VALUES ${'(?, ?), '.repeat(80)}`, rowCount: 80 });
+
+    const [line] = printed().split('\n');
+    expect(line).toContain('… 80 rows');
+    expect(line.length).toBeLessThan(240);
+  });
+
+  test('a file says how many statements it ran', () => {
+    build().statement({ client: 'mysql', sql: 'file seed.sql', statements: 14, timing: 30 });
+    build().statement({ client: 'mysql', sql: 'file one.sql', statements: 1 });
+
+    expect(printed()).toBe('   ⮕  MYSQL file seed.sql 14 statements (30 ms)\n   ⮕  MYSQL file one.sql 1 statement');
+  });
+
+  test('a statement that failed says why instead of how many rows', () => {
+    build().statement({ client: 'mysql', sql: 'INSERT INTO users (email) VALUES (?)', error: 'ER_DUP_ENTRY', rowCount: 0, timing: 4 });
+
+    expect(printed()).toBe('   ⮕  MYSQL INSERT INTO users (email) VALUES (?)  ER_DUP_ENTRY  (4 ms)');
+  });
+
+  test('tolerates an entry with nothing in it', () => {
+    expect(() => build().statement({})).not.toThrow();
+    expect(printed()).toBe('   ⮕  SQL ');
+  });
+});
+
 describe('reporter input requests', () => {
   test('a pending request goes to the socket and to the terminal', () => {
     const server = { emit: jest.fn() };

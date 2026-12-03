@@ -520,6 +520,41 @@ const playwrigthStep = (ctx, method, parameters) => {
 const stepTestError = (_ctx, _message) => {};
 
 /**
+ * Logs a statement a database helper ran, the way `request` logs an HTTP
+ * call: what was sent and what came of it, on one line under the step.
+ *
+ * The statement is printed as it was written, placeholders and all. Its
+ * values are left out: fixtures are where password hashes and tokens get
+ * inserted, and this line ends up in terminals and CI logs.
+ *
+ * @param {Object} entry
+ * @param {string} entry.client - Which database, i.e. `mysql`
+ * @param {string} entry.sql - The statement, or a name for what was sent
+ * @param {number} [entry.rowCount] - Rows returned by a read, or touched by a write
+ * @param {number} [entry.statements] - How many statements, when a file was sent
+ * @param {string} [entry.error] - What went wrong, when something did
+ * @param {number} [entry.timing] - How long it took, in milliseconds
+ */
+const statement = ({ client, sql, rowCount, statements, error, timing }: Record<string, any>) => {
+  const text = String(sql || '').replace(/\s+/g, ' ').trim();
+  const count = (amount, noun) => `${amount} ${amount === 1 ? noun : `${noun}s`}`;
+
+  // What came of it: the error when there was one, otherwise how much it did
+  const outcome: any[] = [];
+  if (error) { outcome.push(' ', ` ${error} `.bgRed.white.bold); }
+  else if (typeof statements === 'number') { outcome.push(' ', count(statements, 'statement')); }
+  else if (typeof rowCount === 'number') { outcome.push(' ', count(rowCount, 'row')); }
+
+  console.log([
+    '   ⮕',
+    `  ${String(client || 'sql').toUpperCase()} `.yellow.bold,
+    (text.length > 200 ? `${text.slice(0, 200)}…` : text).grey,
+    ...outcome,
+    typeof timing === 'number' ? ` (${timing} ms)`.gray : ''
+  ].join(''));
+};
+
+/**
  * A step is waiting for the person running the flow to type something.
  *
  * On the CLI `helpers/inputs` never gets this far -- it reads stdin itself.
@@ -605,6 +640,7 @@ const get = function ({ flow, cli, server }): Reporter {
     execution,
     diagram,
     stepTestError,
+    statement,
     inputRequest,
     inputResolved
   };

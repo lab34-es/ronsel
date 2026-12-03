@@ -26,8 +26,8 @@
 ---
 
 Ronsel is a tool for testing end-to-end flows and behaviours across the systems
-you actually run: HTTP APIs, MQTT topics, Kafka events, PostgreSQL databases
-and web applications. You can run flow from the web UI while you are writing
+you actually run: HTTP APIs, MQTT topics, Kafka events, PostgreSQL and MySQL
+databases and web applications. You can run flow from the web UI while you are writing
 it, from the CLI on your machine, and unattended in your CI/CD pipelines.
 
 A flow is a **Markdown document**. You write whatever you want — headings,
@@ -82,7 +82,7 @@ test:
   can be reproduced locally.
 - **Multi-protocol.** HTTP APIs, MQTT and Kafka (publishing, and asserting on
   what arrives asynchronously, out of band — Avro included, through a schema
-  registry), PostgreSQL and browser automation via Playwright.
+  registry), PostgreSQL, MySQL and browser automation via Playwright.
 - **Random data on every run.** A large set of replacers for ids, dates and
   fake data.
 - **Secrets stay out of the repo.** One env file per application per

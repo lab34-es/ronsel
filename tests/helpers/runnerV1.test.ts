@@ -35,6 +35,7 @@ import * as tester from '../../src/helpers/runner/tester';
 import * as apps from '../../src/helpers/applications';
 import * as reporterHelper from '../../src/helpers/reporter';
 import * as playwright from '../../src/helpers/playwright';
+import * as mysqlClient from '../../src/helpers/mysqlClient';
 import * as v1 from '../../src/helpers/runner/v1';
 
 const recorder = (reporterHelper as any).__recorder;
@@ -634,6 +635,27 @@ describe('v1.run - concurrency and API mode', () => {
     await runCli(flowWith({ application: 'calculator', method: 'add' }));
     const second: any = await runCli(flowWith({ application: 'calculator', method: 'add' }));
     expect(second).toBeDefined();
+  });
+});
+
+describe('v1.run - database connections', () => {
+  test('whatever a flow left connected is hung up on when it ends', async () => {
+    const closeAll = jest.spyOn(mysqlClient, 'closeAll');
+
+    await runCli(flowWith({ application: 'calculator', method: 'add' }));
+
+    expect(closeAll).toHaveBeenCalledTimes(1);
+  });
+
+  test('a flow that failed hangs up too, before the process is told to exit', async () => {
+    const closeAll = jest.spyOn(mysqlClient, 'closeAll');
+    calculatorAdd.mockRejectedValue(new Error('nope'));
+
+    await runCli(flowWith({ application: 'calculator', method: 'add' })).catch(() => {});
+
+    expect(closeAll).toHaveBeenCalled();
+    expect(closeAll.mock.invocationCallOrder[0])
+      .toBeLessThan((process.exit as unknown as jest.Mock).mock.invocationCallOrder[0]);
   });
 });
 
