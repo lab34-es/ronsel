@@ -27,6 +27,7 @@ import * as validate from './helpers/validate';
  * of this is emitted, so importing them costs an application nothing at run
  * time.
  */
+export type { CookieOptions, SetCookieOptions, StoredCookie } from './helpers/cookieJars';
 export type { DescribedError } from './helpers/errors';
 export type { InputRequest, TextOptions } from './helpers/inputs';
 export type { PublishOptions } from './helpers/mqttClient';

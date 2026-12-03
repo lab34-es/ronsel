@@ -20,6 +20,40 @@ export interface Reporter {
 let _flow;
 
 /**
+ * A cookie's value, hidden. Its last four characters stay when it is long
+ * enough for them to give nothing away -- enough to tell one session from
+ * another in a log, which is what a reader of the log is usually after.
+ */
+const hideCookieValue = (value: string) => {
+  if (!value) { return value; }
+
+  return value.length > 8 ? `****${value.slice(-4)}` : '****';
+};
+
+/** `name=value` with the value hidden; anything that is not a pair is left alone. */
+const hideCookiePair = (pair: string) => {
+  const at = pair.indexOf('=');
+
+  return at === -1 ? pair : pair.slice(0, at + 1) + hideCookieValue(pair.slice(at + 1));
+};
+
+/**
+ * A `Cookie` or `Set-Cookie` header with its values hidden.
+ *
+ * A session cookie is a credential like any `Authorization` header, so it is
+ * masked like one -- but only its value. Which cookies went out, and what a
+ * response set with which `Path`, `Expires` or `HttpOnly`, is what somebody
+ * debugging a login needs to read, and none of it is a secret.
+ *
+ * @param {string} line - The header, as it was sent or received.
+ * @param {boolean} everyPair - `Cookie` is a list of pairs; `Set-Cookie` is
+ *   one pair followed by its attributes, which are left as they are.
+ */
+const hideCookies = (line: string, everyPair: boolean) => line.split(';')
+  .map((part, index) => (everyPair || index === 0 ? hideCookiePair(part) : part))
+  .join(';');
+
+/**
  * Remove sensitive data from the input recursively.
  * 
  * @param {*} input 
@@ -40,7 +74,20 @@ const sensitive = (input) => {
   if (typeof input === 'object') {
     const result = {};
     for (const key in input) {
-      if (keysToHide.some(k => key.toLowerCase().includes(k))) {
+      const header = key.toLowerCase();
+      const value = input[key];
+
+      // Cookies: the names stay, the values go. Only a header's own shape is
+      // touched -- a string, or the list axios gives for `set-cookie`
+      if ((header === 'cookie' || header === 'set-cookie')
+        && (typeof value === 'string' || (Array.isArray(value) && value.every(line => typeof line === 'string')))) {
+        const everyPair = header === 'cookie';
+
+        result[key] = Array.isArray(value)
+          ? value.map(line => hideCookies(line, everyPair))
+          : hideCookies(value, everyPair);
+      }
+      else if (keysToHide.some(k => key.toLowerCase().includes(k))) {
 
         // Show only 4 first and 4 last characters
         const value = input[key];
