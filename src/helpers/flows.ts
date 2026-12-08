@@ -563,6 +563,9 @@ export const start = async (body, opts) => {
         cli: false,
         server: io
       },
+      // Where the steps put what they leave to be looked at, and what
+      // records the flow once it is over: both belong to the run
+      attachments: record.attachments,
       onFinished: record.onFinished
     });
   }

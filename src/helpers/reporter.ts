@@ -484,8 +484,10 @@ const playwrigthStep = (ctx, method, parameters) => {
   // longest value of all the parameters and display it. Just as a meassure 
   // to don't have to support evety method's parameters. Let's Keep it simple.
 
+  // Only text is a candidate: a parameter left empty in the yaml is null, a
+  // flag is a boolean, and neither has anything to show on the line
   const [key, value] = Object.entries<any>(parameters||{}).reduce((acc, [key, value]) => {
-    if (value.length > acc[1].length) {
+    if (typeof value === 'string' && value.length > acc[1].length) {
       return [key, value];
     }
     return acc;
@@ -514,6 +516,29 @@ const playwrigthStep = (ctx, method, parameters) => {
     key,
     ' ',
     value.grey
+  ].join(''));
+};
+
+/**
+ * Logs a screenshot or a recording a step left behind, the way
+ * `playwrightStep` logs what the browser did: one line under the step, with
+ * where the file is from the context folder -- on a terminal there is no
+ * report to show it, so the path is the thing to have.
+ *
+ * @param {Object} entry - The attachment, as the step carries it
+ */
+const attachment = (entry) => {
+  if (!entry || !entry.path) { return; }
+
+  const run = _flow && _flow.execution && _flow.execution.run;
+  const where = run ? ['test-runs', run, entry.path].join('/') : entry.path;
+
+  console.log([
+    '   ⮕',
+    `  ${entry.kind === 'video' ? 'VIDEO' : 'IMAGE'} `.cyan.bold,
+    String(entry.name || ''),
+    ' ',
+    where.grey
   ].join(''));
 };
 
@@ -637,6 +662,7 @@ const get = function ({ flow, cli, server }): Reporter {
     response,
     test,
     playwrightStep: playwrigthStep,
+    attachment,
     execution,
     diagram,
     stepTestError,

@@ -152,7 +152,7 @@ export function TestRunFlowPage() {
 
                 <CodeBlock code={segment.content} language="yaml" className="rounded-none border-0" />
 
-                <ExecutionOutput stepData={result} />
+                <ExecutionOutput stepData={result} runId={flow.runId || id} />
               </div>
             );
           })}

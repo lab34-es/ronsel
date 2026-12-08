@@ -15,8 +15,33 @@ const PAGE_METHODS = [
 /** What the fake browser keeps in local and session storage. */
 const storage: any = { local: {}, session: {} };
 
+/** What the fake page is recording, between a `screencast.start` and its `stop`. */
+let recordingNow: any = null;
+
 const resetBrowser = () => {
   PAGE_METHODS.forEach(m => { page[m] = jest.fn().mockResolvedValue(undefined); });
+
+  // A screenshot is a file: whoever asked for one finds it where they said
+  page.screenshot = jest.fn(async (options: any = {}) => {
+    if (options.path) { require('fs').writeFileSync(options.path, 'png'); }
+  });
+  page.locator = jest.fn(() => ({
+    screenshot: jest.fn(async (options: any = {}) => {
+      if (options.path) { require('fs').writeFileSync(options.path, 'element'); }
+    })
+  }));
+  page.viewportSize = jest.fn(() => ({ width: 1280, height: 720 }));
+
+  // And so is a video, but only once the recording is stopped -- which is
+  // exactly what the real thing does, and what the order of things relies on
+  recordingNow = null;
+  page.screencast = {
+    start: jest.fn(async (options: any = {}) => { recordingNow = options; }),
+    stop: jest.fn(async () => {
+      if (recordingNow && recordingNow.path) { require('fs').writeFileSync(recordingNow.path, 'webm'); }
+      recordingNow = null;
+    })
+  };
   page.title = jest.fn().mockResolvedValue('Expected title');
   page.$$ = jest.fn().mockResolvedValue([{ textContent: jest.fn().mockResolvedValue(' 42 items ') }]);
   page.on = jest.fn();
@@ -56,7 +81,10 @@ import os from 'os';
 import path from 'path';
 import YAML from 'yaml';
 
+import jpeg from 'jpeg-js';
+
 import * as playwright from '../../src/helpers/playwright';
+import * as attachments from '../../src/helpers/attachments';
 
 const CTX_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-'));
 
@@ -142,9 +170,11 @@ describe('playwright.run - setup', () => {
     expect(browser.newContext).toHaveBeenCalledWith(expect.objectContaining({ locale: 'fr-BE' }));
   });
 
-  test('images are aborted so runs stay fast', async () => {
+  test('the page loads everything it asks for, images included', async () => {
+    // It used to refuse every .jpg, which is a page nobody ever saw -- and
+    // not one to take a picture of
     await run({ steps: [{ method: 'goto', parameters: { url: 'https://x.test' } }] });
-    expect(context.route).toHaveBeenCalledWith('**.jpg', expect.any(Function));
+    expect(context.route).not.toHaveBeenCalled();
   });
 
   test('closes the browser when the flow ends', async () => {
@@ -232,8 +262,9 @@ describe('playwright.run - steps', () => {
     await single('waitForTimeout', { time: 100 });
     expect(page.waitForTimeout).toHaveBeenCalledWith(100);
 
-    await single('screenshot', { path: '/tmp/a.png' });
-    expect(page.screenshot).toHaveBeenCalledWith({ path: '/tmp/a.png' });
+    const legacy = path.join(CTX_DIR, 'a.png');
+    await single('screenshot', { path: legacy });
+    expect(page.screenshot).toHaveBeenCalledWith({ path: legacy, type: 'png', fullPage: false });
   });
 
   test('dragAndDrop and selectOption', async () => {
@@ -583,10 +614,16 @@ describe('playwright.run - storage', () => {
 describe('playwright.run - step ids', () => {
   test('a bare string step is accepted and reaches the reporter', async () => {
     const context = ctx();
-    // A string step carries no parameters, so a method that needs them still
-    // fails -- but it passes validation and is announced first.
-    await run({ steps: ['screenshot'] }, {}, context).catch(() => {});
+    // A string step carries no parameters. `screenshot` is the one method
+    // that needs none: outside of a run it has nowhere to keep the picture,
+    // and says nothing more about it
+    await expect(run({ steps: ['screenshot'] }, {}, context)).resolves.toBeDefined();
     expect(context.reporter.playwrightStep).toHaveBeenCalledWith(context, 'screenshot', undefined);
+    expect(page.screenshot).not.toHaveBeenCalled();
+  });
+
+  test('a method that does need parameters still fails without them', async () => {
+    await expect(run({ steps: ['goto'] })).rejects.toThrow();
   });
 
   test('a slug is used as the id', async () => {
@@ -746,5 +783,538 @@ describe('playwright.closeSessions', () => {
 
   test('closing a session nobody opened is not an error', async () => {
     await expect(playwright.closeSession('nope')).resolves.toBe(false);
+  });
+});
+
+describe('playwright.run - what a run keeps', () => {
+  // A run folder, a flow of one step and the collector the runner would have
+  // made for it: the real one, because where the files end up and when they
+  // are announced is half of what is being tested.
+  let root: string;
+  let flow: Record<string, any>;
+  let collector: attachments.Collector;
+
+  const stepDir = () => path.join(root, 'attachments', '01-shop', '01-browser-signin');
+  const kept = () => (fs.existsSync(stepDir()) ? fs.readdirSync(stepDir()).sort() : []);
+  const onStep = () => (flow.steps[0].attachments || []).map(item => item.name);
+
+  /** The context of a step of a recorded run, asking for whatever `asks` says. */
+  const recorded = (asks: Record<string, any> = {}) => ({ ...ctx(), attachments: collector, ...asks });
+
+  const goto = { method: 'goto', parameters: { url: 'https://x.test' } };
+
+  /** A frame of one colour, as the browser would hand it over. */
+  const frame = (shade: number) => {
+    const data = Buffer.alloc(16 * 16 * 4, shade);
+    return { data: jpeg.encode({ data, width: 16, height: 16 }, 90).data };
+  };
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'pw-run-'));
+    flow = { steps: [{ id: 'browser-signIn' }], reporter: { stepUpdate: jest.fn() } };
+    collector = attachments.collector({
+      flow,
+      stepId: 'browser-signIn',
+      stepIndex: 0,
+      target: { runId: 'run-1', root, dir: 'attachments/01-shop' }
+    });
+  });
+
+  afterEach(async () => {
+    await playwright.closeSessions({ force: true });
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  describe('the screenshot step', () => {
+    test('goes to the run, and is on the step the moment it is taken', async () => {
+      let seenWhileBrowsing: string[] = [];
+      page.click = jest.fn(async () => { seenWhileBrowsing = onStep(); });
+
+      await run({
+        steps: [
+          goto,
+          { method: 'screenshot', parameters: { name: 'Order confirmed' } },
+          { method: 'click', parameters: { selector: '#next' } }
+        ]
+      }, {}, recorded());
+
+      expect(seenWhileBrowsing).toEqual(['Order confirmed']);
+      expect(flow.reporter.stepUpdate).toHaveBeenCalledWith('browser-signIn');
+      expect(flow.steps[0].attachments).toEqual([{
+        name: 'Order confirmed',
+        path: 'attachments/01-shop/01-browser-signin/01-order-confirmed.png',
+        kind: 'image',
+        contentType: 'image/png',
+        size: 3
+      }]);
+      expect(page.screenshot).toHaveBeenCalledWith({
+        path: path.join(stepDir(), '01-order-confirmed.png'),
+        type: 'png',
+        fullPage: false
+      });
+    });
+
+    test('with no parameters at all is a picture called Screenshot', async () => {
+      await run({ steps: [goto, 'screenshot'] }, {}, recorded());
+
+      expect(onStep()).toEqual(['Screenshot']);
+      expect(kept()).toEqual(['01-screenshot.png']);
+    });
+
+    test('takes the whole page, or a jpeg of a quality, when asked', async () => {
+      await run({
+        steps: [{
+          method: 'screenshot',
+          parameters: { name: 'Receipt', fullPage: true, type: 'jpeg', quality: 60, timeout: 2000 }
+        }]
+      }, {}, recorded());
+
+      expect(page.screenshot).toHaveBeenCalledWith({
+        path: path.join(stepDir(), '01-receipt.jpg'),
+        type: 'jpeg',
+        fullPage: true,
+        quality: 60,
+        timeout: 2000
+      });
+      expect(flow.steps[0].attachments[0]).toMatchObject({ kind: 'image', contentType: 'image/jpeg' });
+    });
+
+    test('quality means nothing to a png, and is not passed on', async () => {
+      await run({ steps: [{ method: 'screenshot', parameters: { quality: 60 } }] }, {}, recorded());
+
+      expect(page.screenshot.mock.calls[0][0]).not.toHaveProperty('quality');
+    });
+
+    test('of one element is taken of that element', async () => {
+      await run({
+        steps: [{ method: 'screenshot', parameters: { name: 'Basket', selector: '#basket', fullPage: true } }]
+      }, {}, recorded());
+
+      expect(page.locator).toHaveBeenCalledWith('#basket');
+      expect(page.locator.mock.results[0].value.screenshot).toHaveBeenCalledWith({
+        path: path.join(stepDir(), '01-basket.png'),
+        type: 'png'
+      });
+      expect(page.screenshot).not.toHaveBeenCalled();
+      expect(onStep()).toEqual(['Basket']);
+    });
+
+    test('a script that names a path still finds its file there, as well as in the run', async () => {
+      const legacy = path.join(CTX_DIR, 'shots', 'home.jpg');
+
+      await run({ steps: [{ method: 'screenshot', parameters: { path: legacy } }] }, {}, recorded());
+
+      expect(fs.readFileSync(legacy, 'utf8')).toBe('png');
+      // The file it asked for is a jpeg, so that is what was taken
+      expect(kept()).toEqual(['01-screenshot.jpg']);
+      expect(page.screenshot.mock.calls[0][0].type).toBe('jpeg');
+    });
+
+    test('that cannot be taken fails the script, and leaves nothing half written', async () => {
+      page.screenshot = jest.fn().mockRejectedValue(new Error('page crashed'));
+
+      await expect(run({ steps: [{ method: 'screenshot', parameters: { name: 'Gone' } }] }, {}, recorded()))
+        .rejects.toThrow('page crashed');
+
+      expect(kept()).toEqual([]);
+      expect(flow.steps[0].attachments).toBeUndefined();
+    });
+
+    test('is taken whatever the flow said about screenshots', async () => {
+      await run({ steps: ['screenshot'] }, {}, recorded({ screenshot: 'off' }));
+
+      expect(onStep()).toEqual(['Screenshot']);
+    });
+  });
+
+  describe('screenshot: on', () => {
+    test('keeps the page as the script left it', async () => {
+      await run({ steps: [goto] }, {}, recorded({ screenshot: 'on' }));
+
+      expect(onStep()).toEqual(['End of step']);
+      expect(kept()).toEqual(['01-end-of-step.png']);
+      expect(page.screenshot.mock.invocationCallOrder[0]).toBeGreaterThan(page.goto.mock.invocationCallOrder[0]);
+      expect(page.screenshot.mock.invocationCallOrder[0]).toBeLessThan(context.close.mock.invocationCallOrder[0]);
+    });
+
+    test('keeps the page at the moment the script broke, and fails with what broke it', async () => {
+      page.click = jest.fn().mockRejectedValue(new Error('no such button'));
+
+      await expect(run({ steps: [goto, { method: 'click', parameters: { selector: '#pay' } }] }, {}, recorded({ screenshot: true })))
+        .rejects.toThrow('no such button');
+
+      expect(onStep()).toEqual(['Failure']);
+      // Not waited for long: a page that hung will not answer this either
+      expect(page.screenshot).toHaveBeenCalledWith(expect.objectContaining({ timeout: 5000 }));
+    });
+
+    test('a page that will not be photographed does not hide why the script failed', async () => {
+      page.goto = jest.fn().mockRejectedValue(new Error('net down'));
+      page.screenshot = jest.fn().mockRejectedValue(new Error('Timeout 5000ms exceeded'));
+
+      await expect(run({ steps: [goto] }, {}, recorded({ screenshot: 'on' }))).rejects.toThrow('net down');
+
+      expect(kept()).toEqual([]);
+    });
+
+    test('nor does it fail a script that went through', async () => {
+      page.screenshot = jest.fn().mockRejectedValue(new Error('target closed'));
+
+      await expect(run({ steps: [goto] }, {}, recorded({ screenshot: 'on' }))).resolves.toBeDefined();
+      expect(flow.steps[0].attachments).toBeUndefined();
+    });
+  });
+
+  describe('screenshot: on-failure', () => {
+    test('says nothing while the step could still pass, and keeps nothing if it does', async () => {
+      await run({ steps: [goto] }, {}, recorded({ screenshot: 'on-failure' }));
+
+      // Taken, because once the browser is closed it is too late -- but held
+      expect(page.screenshot).toHaveBeenCalledTimes(1);
+      expect(onStep()).toEqual([]);
+      expect(flow.reporter.stepUpdate).not.toHaveBeenCalled();
+
+      await collector.settle(false);
+
+      expect(onStep()).toEqual([]);
+      expect(kept()).toEqual([]);
+    });
+
+    test('is there when the script went through and the test of the step did not hold', async () => {
+      await run({ steps: [goto] }, {}, recorded({ screenshot: 'only-on-failure' }));
+      await collector.settle(true);
+
+      expect(onStep()).toEqual(['End of step']);
+    });
+
+    test('is there when the script itself failed', async () => {
+      page.goto = jest.fn().mockRejectedValue(new Error('net down'));
+
+      await run({ steps: [goto] }, {}, recorded({ screenshot: 'on-failure' })).catch(() => {});
+      expect(onStep()).toEqual([]);
+
+      await collector.settle(true);
+
+      expect(onStep()).toEqual(['Failure']);
+    });
+  });
+
+  describe('who decides', () => {
+    test('the env file of the application sets it for an environment', async () => {
+      await run({ steps: [goto] }, {}, { ...recorded(), env: { PLAYWRIGHT_SCREENSHOT: 'on' } });
+
+      expect(onStep()).toEqual(['End of step']);
+    });
+
+    test('the flow outranks the env file, to switch it off as much as on', async () => {
+      await run({ steps: [goto] }, {}, { ...recorded({ screenshot: false }), env: { PLAYWRIGHT_SCREENSHOT: 'on' } });
+
+      expect(page.screenshot).not.toHaveBeenCalled();
+    });
+
+    test('and what the application passes to run outranks both', async () => {
+      await playwright.run(
+        { ...recorded({ screenshot: false }), env: { PLAYWRIGHT_SCREENSHOT: 'off' } },
+        writeFlow({ steps: [goto] }),
+        {},
+        { screenshot: 'on' }
+      );
+
+      expect(onStep()).toEqual(['End of step']);
+    });
+
+    test('something that is not a mode fails the step before a browser is opened', async () => {
+      await expect(run({ steps: [goto] }, {}, recorded({ video: 'onfailure' })))
+        .rejects.toThrow(/Unknown video mode "onfailure"/);
+
+      expect(launch).not.toHaveBeenCalled();
+      // Thrown, not exited on: the run it belongs to has to be able to report it
+      expect(process.exit).not.toHaveBeenCalled();
+    });
+
+    test('a run that is not recorded is told once that nothing is kept', async () => {
+      await expect(run({ steps: [goto] }, {}, { ...ctx(), screenshot: 'on', video: 'on', gif: 'on' }))
+        .resolves.toBeDefined();
+
+      expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('this run is not recorded'));
+      expect(page.screenshot).not.toHaveBeenCalled();
+      expect(page.screencast.start).not.toHaveBeenCalled();
+    });
+
+    test('a collector with nowhere to write counts as none', async () => {
+      const nowhere = attachments.collector({ flow, stepId: 'browser-signIn', stepIndex: 0 });
+
+      await run({ steps: [goto, 'screenshot'] }, {}, { ...ctx(), attachments: nowhere, video: 'on' });
+
+      expect(page.screenshot).not.toHaveBeenCalled();
+      expect(page.screencast.start).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('video', () => {
+    test('records the script from before its first step, at the size of the page', async () => {
+      await run({ steps: [goto] }, {}, recorded({ video: 'on' }));
+
+      expect(page.screencast.start).toHaveBeenCalledWith({
+        size: { width: 1280, height: 720 },
+        path: path.join(stepDir(), '01-video.webm')
+      });
+      expect(page.screencast.start.mock.invocationCallOrder[0]).toBeLessThan(page.goto.mock.invocationCallOrder[0]);
+    });
+
+    test('is saved by stopping, so it stops before the browser closes', async () => {
+      await run({ steps: [goto] }, {}, recorded({ video: 'on' }));
+
+      expect(page.screencast.stop.mock.invocationCallOrder[0]).toBeLessThan(context.close.mock.invocationCallOrder[0]);
+      expect(flow.steps[0].attachments).toEqual([{
+        name: 'Video',
+        path: 'attachments/01-shop/01-browser-signin/01-video.webm',
+        kind: 'video',
+        contentType: 'video/webm',
+        size: 4
+      }]);
+    });
+
+    test('a page bigger than a video should be is recorded smaller, and one of no size left alone', async () => {
+      page.viewportSize = jest.fn(() => ({ width: 2560, height: 1440 }));
+      await run({ steps: [goto] }, {}, recorded({ video: 'on' }));
+      expect(page.screencast.start.mock.calls[0][0].size).toEqual({ width: 1280, height: 720 });
+
+      page.viewportSize = jest.fn(() => null);
+      await run({ steps: [goto] }, {}, recorded({ video: 'on' }));
+      expect(page.screencast.start.mock.calls[1][0]).not.toHaveProperty('size');
+    });
+
+    test('of a script that failed is saved too, before the browser is closed', async () => {
+      page.goto = jest.fn().mockRejectedValue(new Error('net down'));
+
+      await expect(run({ steps: [goto] }, {}, recorded({ video: 'on' }))).rejects.toThrow('net down');
+
+      expect(onStep()).toEqual(['Video']);
+      expect(page.screencast.stop.mock.invocationCallOrder[0]).toBeLessThan(context.close.mock.invocationCallOrder[0]);
+    });
+
+    test('on-failure is recorded all the same, and only kept for a step that fails', async () => {
+      await run({ steps: [goto] }, {}, recorded({ video: 'retain-on-failure' }));
+
+      expect(page.screencast.start).toHaveBeenCalled();
+      expect(onStep()).toEqual([]);
+      expect(kept()).toEqual(['01-video.webm']);
+
+      await collector.settle(false);
+
+      expect(kept()).toEqual([]);
+    });
+
+    test('on-failure is there for a step that failed', async () => {
+      await run({ steps: [goto] }, {}, recorded({ video: 'on-failure' }));
+      await collector.settle(true);
+
+      expect(onStep()).toEqual(['Video']);
+    });
+
+    test('with no ffmpeg says what to install, once, and does not fail the step', async () => {
+      page.screencast.start = jest.fn().mockRejectedValue(new Error([
+        'screencast.start: Executable doesn\'t exist at /cache/ms-playwright/ffmpeg-1011/ffmpeg-mac',
+        'Video rendering requires ffmpeg binary.'
+      ].join('\n')));
+
+      await expect(run({ steps: [goto] }, {}, recorded({ video: 'on' }))).resolves.toBeDefined();
+      await run({ steps: [goto] }, {}, recorded({ video: 'on' }));
+
+      const warnings = (console.warn as jest.Mock).mock.calls.filter(call => String(call[0]).includes('ffmpeg'));
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0][0]).toContain('npx playwright install ffmpeg');
+      expect(onStep()).toEqual([]);
+      expect(kept()).toEqual([]);
+    });
+
+    test('a recording that would not start is stopped anyway, or the page stays stuck recording', async () => {
+      page.screencast.start = jest.fn().mockRejectedValue(new Error('recorder exploded'));
+
+      await expect(run({ steps: [goto] }, {}, recorded({ video: 'on' }))).resolves.toBeDefined();
+
+      expect(page.screencast.stop).toHaveBeenCalledTimes(1);
+      expect(console.warn).toHaveBeenCalledWith('No video was recorded: recorder exploded');
+      expect(page.goto).toHaveBeenCalled();
+    });
+
+    test('a recording that would not stop is given up on, and the step goes on', async () => {
+      page.screencast.stop = jest.fn().mockRejectedValue(new Error('ffmpeg died'));
+
+      await expect(run({ steps: [goto] }, {}, recorded({ video: 'on' }))).resolves.toBeDefined();
+
+      expect(page.screencast.stop).toHaveBeenCalledTimes(2);
+      expect(console.warn).toHaveBeenCalledWith('The recording could not be saved: ffmpeg died');
+      expect(onStep()).toEqual([]);
+      expect(context.close).toHaveBeenCalled();
+    });
+
+    test('a browser that cannot be recorded is said, and browsed in all the same', async () => {
+      delete page.screencast;
+
+      await expect(run({ steps: [goto] }, {}, recorded({ video: 'on' }))).resolves.toBeDefined();
+
+      expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('cannot be recorded'));
+    });
+
+    test('nothing is recorded when nothing was asked for', async () => {
+      await run({ steps: [goto] }, {}, recorded());
+
+      expect(page.screencast.start).not.toHaveBeenCalled();
+      expect(page.screencast.stop).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('gif', () => {
+    /** A page that draws three frames while it loads. */
+    const drawing = () => {
+      page.goto = jest.fn(async () => {
+        [10, 120, 240].forEach(shade => recordingNow.onFrame(frame(shade)));
+      });
+    };
+
+    test('is made from the frames of the page, once the step is over', async () => {
+      drawing();
+
+      await run({ steps: [goto] }, {}, recorded({ gif: 'on' }));
+
+      // Promised, not made: making it is the expensive part
+      expect(onStep()).toEqual([]);
+      expect(kept()).toEqual([]);
+
+      await collector.settle(false);
+
+      expect(flow.steps[0].attachments).toEqual([expect.objectContaining({
+        name: 'GIF',
+        path: 'attachments/01-shop/01-browser-signin/01-gif.gif',
+        kind: 'image',
+        contentType: 'image/gif'
+      })]);
+      expect(fs.readFileSync(path.join(stepDir(), '01-gif.gif')).subarray(0, 6).toString()).toBe('GIF89a');
+    });
+
+    test('needs no video, and so no ffmpeg: only the frames are asked for', async () => {
+      drawing();
+
+      await run({ steps: [goto] }, {}, recorded({ gif: 'on' }));
+
+      const asked = page.screencast.start.mock.calls[0][0];
+      expect(asked).not.toHaveProperty('path');
+      expect(asked.onFrame).toEqual(expect.any(Function));
+    });
+
+    test('and video come out of one recording', async () => {
+      drawing();
+
+      await run({ steps: [goto] }, {}, recorded({ video: 'on', gif: 'on' }));
+      await collector.settle(false);
+
+      expect(page.screencast.start).toHaveBeenCalledTimes(1);
+      expect(onStep()).toEqual(['Video', 'GIF']);
+    });
+
+    test('on-failure is never encoded for a step that passed', async () => {
+      drawing();
+
+      await run({ steps: [goto] }, {}, recorded({ gif: 'on-failure' }));
+      await collector.settle(false);
+
+      expect(onStep()).toEqual([]);
+      expect(kept()).toEqual([]);
+    });
+
+    test('on-failure is there for a step that failed', async () => {
+      drawing();
+
+      await run({ steps: [goto] }, {}, recorded({ gif: 'on-failure' }));
+      await collector.settle(true);
+
+      expect(onStep()).toEqual(['GIF']);
+    });
+
+    test('is still made when the video could not be', async () => {
+      const start = jest.fn()
+        .mockRejectedValueOnce(new Error('no encoder for this'))
+        .mockImplementation(async (options: any) => { recordingNow = options; });
+      page.screencast.start = start;
+      drawing();
+
+      await run({ steps: [goto] }, {}, recorded({ video: 'on', gif: 'on' }));
+      await collector.settle(false);
+
+      expect(start).toHaveBeenCalledTimes(2);
+      expect(start.mock.calls[1][0]).not.toHaveProperty('path');
+      expect(onStep()).toEqual(['GIF']);
+    });
+
+    test('a page that cannot hand over frames at all has neither', async () => {
+      page.screencast.start = jest.fn().mockRejectedValue(new Error('no frames from this browser'));
+
+      await expect(run({ steps: [goto] }, {}, recorded({ video: 'on', gif: 'on' }))).resolves.toBeDefined();
+      await collector.settle(false);
+
+      expect(console.warn).toHaveBeenCalledWith('No gif was recorded: no frames from this browser');
+      expect(onStep()).toEqual([]);
+    });
+
+    test('a page that drew nothing makes no gif', async () => {
+      await run({ steps: [goto] }, {}, recorded({ gif: 'on' }));
+      await collector.settle(false);
+
+      expect(onStep()).toEqual([]);
+    });
+  });
+
+  describe('when the script ends', () => {
+    test('a browser opened for a script that failed is closed like any other', async () => {
+      page.goto = jest.fn().mockRejectedValue(new Error('net down'));
+
+      await expect(run({ steps: [goto] })).rejects.toThrow('net down');
+
+      expect(context.close).toHaveBeenCalled();
+      expect(browser.close).toHaveBeenCalled();
+    });
+
+    test('unless the script asked for it to stay open', async () => {
+      page.goto = jest.fn().mockRejectedValue(new Error('net down'));
+
+      await expect(run({ keepOpen: true, steps: [goto] })).rejects.toThrow('net down');
+
+      expect(browser.close).not.toHaveBeenCalled();
+    });
+
+    test('a browser that will not close does not hide why the script failed', async () => {
+      page.goto = jest.fn().mockRejectedValue(new Error('net down'));
+      context.close = jest.fn().mockRejectedValue(new Error('browser already gone'));
+
+      await expect(run({ steps: [goto] })).rejects.toThrow('net down');
+    });
+
+    test('but is the failure of a script that had none of its own', async () => {
+      context.close = jest.fn().mockRejectedValue(new Error('browser already gone'));
+
+      await expect(run({ steps: [goto] })).rejects.toThrow('browser already gone');
+    });
+
+    test('a session is left to the flow when its step failed, even one that was closing it', async () => {
+      page.goto = jest.fn().mockRejectedValue(new Error('net down'));
+
+      await expect(run({ session: 'shop', closeSession: true, steps: [goto] })).rejects.toThrow('net down');
+
+      expect(playwright.hasSession('shop')).toBe(true);
+      expect(browser.close).not.toHaveBeenCalled();
+    });
+
+    test('every step of a session gets a recording of its own, on the page they share', async () => {
+      await run({ session: 'shop', steps: [goto] }, {}, recorded({ video: 'on' }));
+      await run({ session: 'shop', steps: [goto] }, {}, recorded({ video: 'on' }));
+
+      expect(launch).toHaveBeenCalledTimes(1);
+      expect(page.screencast.start).toHaveBeenCalledTimes(2);
+      expect(page.screencast.stop).toHaveBeenCalledTimes(2);
+      expect(context.close).not.toHaveBeenCalled();
+      expect(kept()).toEqual(['01-video.webm', '02-video.webm']);
+    });
   });
 });

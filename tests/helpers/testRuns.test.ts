@@ -220,6 +220,60 @@ describe('testRuns recording', () => {
     expect(results[1]).toEqual({ execution: { status: 'skipped' } });
   });
 
+  test('what a step left to be looked at is stored with its result', async () => {
+    const run = await testRuns.create({ trigger: 'flow', environment: 'local', flows: [{ file: 'a.md' }] });
+
+    const shot = {
+      name: 'Order confirmed',
+      path: 'attachments/01-a/01-calculator-add/01-order-confirmed.png',
+      kind: 'image',
+      contentType: 'image/png',
+      size: 12
+    };
+    const flow = executedFlow();
+    (flow.steps[0] as any).attachments = [
+      shot,
+      // Nothing a run could have written is kept, whatever put it there
+      { name: 'way out', path: 'attachments/../run.json', kind: 'image', contentType: 'image/png', size: 1 },
+      { name: 'password', path: 'flows/a.png' }
+    ];
+
+    testRuns.flowFinished(run, 'a.md', { content: MARKDOWN, flow });
+
+    const copy = fs.readFileSync(path.join(RUNS_DIR, run.id, 'a.md'), 'utf8');
+    const { results } = markdownFlows.extractResults(copy);
+    expect(results[0].attachments).toEqual([shot]);
+  });
+
+  test('a step that left nothing has no attachments key at all', async () => {
+    const run = await testRuns.create({ trigger: 'flow', environment: 'local', flows: [{ file: 'a.md' }] });
+
+    const flow = executedFlow();
+    (flow.steps[0] as any).attachments = [];
+    testRuns.flowFinished(run, 'a.md', { content: MARKDOWN, flow });
+
+    const copy = fs.readFileSync(path.join(RUNS_DIR, run.id, 'a.md'), 'utf8');
+    expect(markdownFlows.extractResults(copy).results[0]).not.toHaveProperty('attachments');
+  });
+
+  test('each flow of a run gets a folder of its own for its attachments', async () => {
+    const run = await testRuns.create({
+      trigger: 'folder',
+      environment: 'local',
+      flows: [{ file: 'payments/Pay with card.md' }, { file: 'refunds/pay.markdown' }]
+    });
+
+    expect(testRuns.attachmentsFor(run, 'payments/Pay with card.md')).toEqual({
+      runId: run.id,
+      root: run.dir,
+      dir: 'attachments/01-payments-pay-with-card'
+    });
+    expect(testRuns.attachmentsFor(run, 'refunds/pay.markdown').dir).toBe('attachments/02-refunds-pay');
+    // A flow the run was not planned with still gets one, after the others
+    expect(testRuns.attachmentsFor(run, 'late.md').dir).toBe('attachments/03-late');
+    expect(testRuns.attachmentsFor(run, '').dir).toBe('attachments/03-flow');
+  });
+
   test('flowFailed records a flow that could not run at all', async () => {
     const run = await testRuns.create({ trigger: 'folder', environment: 'local', flows: [{ file: 'broken.md' }] });
 
@@ -314,6 +368,14 @@ describe('testRuns recording', () => {
       trigger: 'cli', environment: 'local', file: 'a.md', title: 'A', content: MARKDOWN
     });
 
+    // What the runner is handed next to onFinished: where the flow's steps
+    // keep their screenshots and recordings while it runs
+    expect(record.attachments).toEqual({
+      runId: record.run.id,
+      root: path.join(RUNS_DIR, record.run.id),
+      dir: 'attachments/01-a'
+    });
+
     await record.onFinished(executedFlow());
 
     const summary = JSON.parse(fs.readFileSync(path.join(RUNS_DIR, record.run.id, 'run.json'), 'utf8'));
@@ -363,6 +425,16 @@ describe('testRuns.runViewFromCli', () => {
     const stored = JSON.parse(fs.readFileSync(path.join(RUNS_DIR, summary.id, 'run.json'), 'utf8'));
     expect(stored.status).toBe('passed');
     expect(fs.existsSync(path.join(RUNS_DIR, summary.id, 'payments', 'card.md'))).toBe(true);
+  });
+
+  test('hands the runner where each flow keeps its attachments', async () => {
+    const summary = await testRuns.runViewFromCli({ view: 'Smoke tests', environment: 'local' });
+
+    const targets = (runner.run as jest.Mock).mock.calls.map(call => call[1].attachments);
+    expect(targets).toEqual([
+      { runId: summary.id, root: path.join(RUNS_DIR, summary.id), dir: 'attachments/01-payments-card' },
+      { runId: summary.id, root: path.join(RUNS_DIR, summary.id), dir: 'attachments/02-payments-cash' }
+    ]);
   });
 
   test('reports on the terminal and never exits on a failing flow', async () => {
@@ -479,6 +551,67 @@ describe('testRuns reading', () => {
     expect(flow.results[0].execution.status).toBe('passed');
     // The rendered segments carry no result blocks
     expect(flow.segments.every(segment => !segment.content.includes('step-result'))).toBe(true);
+  });
+
+  test('getFlow passes on the attachments a run could have written, and no others', async () => {
+    const run = await testRuns.create({ trigger: 'flow', environment: 'local', flows: [{ file: 'a.md' }] });
+    const shot = {
+      name: 'Order confirmed',
+      path: 'attachments/01-a/01-calculator-add/01-order-confirmed.png',
+      kind: 'image',
+      contentType: 'image/png',
+      size: 12
+    };
+
+    // A copy somebody edited by hand: one real attachment, one address that
+    // is not one, and a step whose only attachment is not one either
+    const copy = [
+      MARKDOWN,
+      '```step-result',
+      'execution: { status: passed }',
+      'attachments:',
+      `  - ${JSON.stringify(shot)}`,
+      '  - { name: way out, path: "../../../api/flows", kind: image, contentType: image/png, size: 1 }',
+      '```',
+      '',
+      '```step', 'application: calculator', 'method: add', '```',
+      '```step-result',
+      'execution: { status: passed }',
+      'attachments: [{ name: x, path: "/etc/passwd" }]',
+      '```',
+      ''
+    ].join('\n');
+    fs.writeFileSync(path.join(run.dir, 'a.md'), copy, 'utf8');
+
+    const flow = await testRuns.getFlow(run.id, 'a.md');
+
+    expect(flow.results[0].attachments).toEqual([shot]);
+    expect(flow.results[1]).toEqual({ execution: { status: 'passed' } });
+  });
+
+  test('attachment answers a file of the run, for whoever serves it', async () => {
+    const run = await testRuns.create({ trigger: 'flow', environment: 'local', flows: [{ file: 'a.md' }] });
+    const relative = 'attachments/01-a/01-calculator-add/01-order-confirmed.png';
+    fs.mkdirSync(path.dirname(path.join(run.dir, relative)), { recursive: true });
+    fs.writeFileSync(path.join(run.dir, relative), 'png');
+
+    expect(await testRuns.attachment(run.id, relative)).toEqual({
+      root: run.dir,
+      path: relative,
+      kind: 'image',
+      contentType: 'image/png'
+    });
+    expect(await testRuns.attachment(run.id, relative.split('/'))).toMatchObject({ path: relative });
+  });
+
+  test('attachment finds nothing outside the attachments of a run that exists', async () => {
+    const run = await testRuns.create({ trigger: 'flow', environment: 'local', flows: [{ file: 'a.md' }] });
+
+    await expect(testRuns.attachment(run.id, 'run.json')).rejects.toThrow('Attachment not found');
+    await expect(testRuns.attachment(run.id, 'attachments/../run.json')).rejects.toThrow('Attachment not found');
+    await expect(testRuns.attachment(run.id, 'attachments/missing.png')).rejects.toThrow('Attachment not found');
+    await expect(testRuns.attachment('../flows', 'attachments/a.png')).rejects.toThrow('Test run not found');
+    await expect(testRuns.attachment('nope', 'attachments/a.png')).rejects.toThrow('Test run not found');
   });
 
   test('getFlow refuses paths that escape the run folder', async () => {

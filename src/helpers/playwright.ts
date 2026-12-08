@@ -11,6 +11,8 @@ import { chromium, firefox, webkit, devices } from 'playwright';
 
 import * as replacer from './replacer';
 import * as browsers from './browsers';
+import * as attachments from './attachments';
+import * as gif from './gif';
 
 const ALLOWED_METHODS = [
   'goto',
@@ -194,9 +196,6 @@ const openBrowser = async (flow, browserType, device) => {
   // Enhanced error handling and logging
   page.on('console', msg => console.log('Browser console:', msg.text()));
   page.on('pageerror', err => console.error('Browser page error:', err));
-
-  // The actual interesting bit
-  await context.route('**.jpg', route => route.abort());
 
   return { browser, context, page };
 };
@@ -597,6 +596,246 @@ const buildData = (data, vars, _index) => {
 };
 
 /**
+ * What a run was asked to capture -- `screenshot`, `video` and `gif`, each
+ * off, on or on-failure -- from the most specific place that says so to the
+ * least: the argument given to `run`, the flow step or, failing that, the
+ * flow's frontmatter (the runner puts whichever spoke on the context), and
+ * finally the application's env file, which is where an environment says
+ * "here, everything is recorded".
+ *
+ * The same order `session` is read in, for the same reason: the nearer
+ * something is to the step, the more it knows about it.
+ *
+ * @throws When one of them holds something that is not a mode -- before any
+ *         browser is opened, so the step fails saying what is wrong with it
+ */
+const captureModes = (ctx, options): Record<attachments.CaptureKind, attachments.CaptureMode> => {
+  const env = (ctx && ctx.env) || {};
+
+  return attachments.CAPTURE_KINDS.reduce((modes, kind) => {
+    modes[kind] = attachments.resolveMode(kind, [
+      options && options[kind],
+      ctx && ctx[kind],
+      env[attachments.ENV[kind]]
+    ]);
+    return modes;
+  }, {} as Record<attachments.CaptureKind, attachments.CaptureMode>);
+};
+
+/** Whether a capture is kept come what may, or only for a step that fails. */
+const keptWhen = (mode: attachments.CaptureMode) => (mode === 'on' ? 'always' : 'on-failure');
+
+/**
+ * Things worth saying once. A flow of ten browser steps on a machine with no
+ * ffmpeg has one thing to be told, not ten.
+ */
+const said = new Set<string>();
+
+const sayOnce = (message: string) => {
+  if (said.has(message)) { return; }
+  said.add(message);
+  console.warn(message);
+};
+
+/**
+ * Video is encoded by an ffmpeg playwright downloads next to the browsers.
+ * It comes with any of them, so it is only missing where the browsers were
+ * brought in some other way -- and then playwright says so in the words of a
+ * missing browser, which is why this is asked first.
+ */
+const isMissingFfmpegError = (ex) => {
+  const message = String((ex && ex.message) || ex || '');
+
+  return message.includes('Video rendering requires ffmpeg')
+    || (message.includes('ffmpeg') && message.includes('Executable doesn\'t exist'));
+};
+
+/** How long a screenshot of a page that just failed is waited for. */
+const FAILURE_SCREENSHOT_TIMEOUT = 5000;
+
+/** The widest, or tallest, a video is recorded at. */
+const MAX_VIDEO_SIDE = 1280;
+
+/**
+ * Take a picture of the page for the run to keep.
+ *
+ * This is the capture nobody wrote down as a step -- the page as the script
+ * left it, the page at the moment it broke -- so it is never what fails one:
+ * a page that will not be photographed is said and passed over.
+ *
+ * @returns {Promise<Object|null>} The attachment, or null when there is none
+ */
+const shoot = async (page, collector: attachments.Collector | null, { name, when, timeout }: {
+  name: string;
+  when: 'always' | 'on-failure';
+  timeout?: number;
+}) => {
+  const file = collector ? collector.file({ name, ext: 'png' }) : null;
+  if (!collector || !file) { return null; }
+
+  try {
+    await page.screenshot({ path: file, type: 'png', ...(timeout ? { timeout } : {}) });
+    return collector.add({ name, file, when });
+  }
+  catch (ex) {
+    debug('Could not take the screenshot "%s": %s', name, ex.message);
+    collector.discard(file);
+    return null;
+  }
+};
+
+/**
+ * The size a page is recorded at: its own, so text stays legible, down to a
+ * side of 1280 at most. Left to itself playwright scales everything to fit
+ * 800, which turns a desktop page into something to squint at.
+ */
+const recordingSize = (page) => {
+  const viewport = typeof page.viewportSize === 'function' ? page.viewportSize() : null;
+  if (!viewport || !viewport.width || !viewport.height) { return undefined; }
+
+  const scale = Math.min(1, MAX_VIDEO_SIDE / Math.max(viewport.width, viewport.height));
+
+  return {
+    width: Math.floor(viewport.width * scale),
+    height: Math.floor(viewport.height * scale)
+  };
+};
+
+/** What `startRecording` leaves for `stopRecording`. */
+interface Recording {
+  page: any;
+  /** Where the video will be, when one is being recorded */
+  video: string | null;
+  /** The frames of the gif, when one was asked for */
+  frames: ReturnType<typeof gif.recorder> | null;
+}
+
+/**
+ * Start recording the page, for the video, the gif, or both.
+ *
+ * The page is recorded, not the context: a recording that starts and stops
+ * with the script works the same on a browser opened for it and on one a
+ * session has had open for three steps, and gives each step its own clip.
+ * (Recording the context only writes its file when the context closes, which
+ * for a session is the end of the flow.)
+ *
+ * The two have one source. Playwright encodes the video itself, with its
+ * ffmpeg, and hands the same frames over for the gif -- which therefore needs
+ * no ffmpeg at all, and is still made when the video cannot be.
+ *
+ * Never throws: a step is not failed for want of its recording.
+ *
+ * @returns {Promise<Recording|null>} Null when nothing is being recorded
+ */
+const startRecording = async (page, collector: attachments.Collector | null, capture): Promise<Recording | null> => {
+  const wantsVideo = capture.video !== 'off';
+  const wantsGif = capture.gif !== 'off';
+
+  if (!collector || (!wantsVideo && !wantsGif)) { return null; }
+
+  if (!page.screencast || typeof page.screencast.start !== 'function') {
+    sayOnce('This browser cannot be recorded: no video or gif is kept.');
+    return null;
+  }
+
+  const frames = wantsGif ? gif.recorder() : null;
+  const size = recordingSize(page);
+
+  let video = wantsVideo ? collector.file({ name: 'Video', ext: 'webm' }) : null;
+
+  const start = (file: string | null) => page.screencast.start({
+    ...(size ? { size } : {}),
+    ...(file ? { path: file } : {}),
+    ...(frames ? { onFrame: frame => frames.push(frame.data) } : {})
+  });
+
+  // A start that fails leaves the page convinced it is recording, and a page
+  // that belongs to a session would refuse the next step's recording for it.
+  // Stopping what never started is how it is told otherwise
+  const giveUp = () => page.screencast.stop().catch(() => {});
+
+  try {
+    if (video || frames) { await start(video); }
+  }
+  catch (ex) {
+    await giveUp();
+
+    if (video) {
+      collector.discard(video);
+      video = null;
+    }
+
+    sayOnce(isMissingFfmpegError(ex)
+      ? [
+        'No video was recorded: ffmpeg, which playwright encodes it with, is not installed.',
+        `Run "${browsers.command(['ffmpeg'])}" and run the flow again.`
+      ].join(' ')
+      : `No video was recorded: ${ex.message}`);
+
+    // The gif never needed what the video was missing
+    if (!frames) { return null; }
+
+    try {
+      await start(null);
+    }
+    catch (again) {
+      await giveUp();
+      sayOnce(`No gif was recorded: ${again.message}`);
+      return null;
+    }
+  }
+
+  if (!video && !frames) { return null; }
+
+  return { page, video, frames };
+};
+
+/**
+ * Stop the recording and hand the run what came of it.
+ *
+ * Stopping is what writes the video: until then it lives in the browser's
+ * own scratch folder. So this comes before anything closes -- the page of a
+ * browser that is gone has no recording left to save.
+ *
+ * The gif is only promised here. It is made once the step is over, and only
+ * if it is going to be kept: see `helpers/gif`.
+ */
+const stopRecording = async (recording: Recording | null, collector: attachments.Collector | null, capture) => {
+  if (!recording || !collector) { return; }
+
+  const { page, video, frames } = recording;
+
+  let saved = true;
+  try {
+    await page.screencast.stop();
+  }
+  catch (ex) {
+    saved = false;
+    // As above: whatever went wrong, the page must not be left recording
+    await page.screencast.stop().catch(() => {});
+    sayOnce(`The recording could not be saved: ${ex.message}`);
+  }
+
+  if (video) {
+    if (saved) { collector.add({ name: 'Video', file: video, when: keptWhen(capture.video) }); }
+    else { collector.discard(video); }
+  }
+
+  if (frames) {
+    const taken = frames.take();
+
+    if (taken.frames.length) {
+      collector.defer({
+        name: 'GIF',
+        ext: 'gif',
+        when: keptWhen(capture.gif),
+        produce: file => gif.write(file, taken)
+      });
+    }
+  }
+};
+
+/**
  * Run a browser flow.
  *
  * @param {Object} ctx - The application context. `ctx.session` is the session
@@ -608,6 +847,18 @@ const buildData = (data, vars, _index) => {
  * @param {string|false} [options.session] - Run on this session, or on a
  *                                           throw-away browser when false
  * @param {boolean} [options.closeSession] - Close the session when the run ends
+ * @param {string|boolean} [options.screenshot] - off, on or on-failure: a
+ *                         picture of the page as the script leaves it, and
+ *                         of the page at the moment it breaks
+ * @param {string|boolean} [options.video] - off, on or on-failure: a .webm
+ *                         of the script, start to end
+ * @param {string|boolean} [options.gif] - off, on or on-failure: the same,
+ *                         as a .gif
+ *
+ * What is captured goes to the run through `ctx.attachments`, which the
+ * runner provides; called with a context that has none, nothing is kept. A
+ * `screenshot` step of the yaml is a different matter: it is an instruction,
+ * taken whatever the three above say.
  */
 export const run = (ctx, yamlFile, stepParams, options: Record<string, any> = {}) => {
   const yamlPath = path.join(ctx.path, yamlFile);
@@ -650,15 +901,34 @@ export const run = (ctx, yamlFile, stepParams, options: Record<string, any> = {}
     error(ctx, yamlFile, `Invalid methods: ${invalidMethods.join(', ')}`);
   }
 
-  return new Promise(async (resolve, reject) => {
-    try {
-      // A sessioned run browses in the browser the session already has open,
-      // on the page the previous step left behind. Everything below is the
-      // same either way: the steps cannot tell the difference.
-      const { browser, context, page } = session
-        ? await acquireSession(session, flow, browserType, device)
-        : await openBrowser(flow, browserType, device);
+  return (async () => {
+    // What this run captures. Settled before a browser is opened: a mode
+    // that is not one fails the step here, saying so, rather than half way
+    // through a script
+    const capture = captureModes(ctx, options);
 
+    // Where it goes: the run's, through the context. A run that is not
+    // recorded -- or a call made outside of one -- has nowhere to keep
+    // anything, and then nothing is captured at all
+    const collector: attachments.Collector | null =
+      ctx && ctx.attachments && ctx.attachments.enabled ? ctx.attachments : null;
+
+    if (!collector && Object.values(capture).some(mode => mode !== 'off')) {
+      sayOnce('Screenshots and recordings were asked for, but this run is not recorded: none are kept.');
+    }
+
+    // A sessioned run browses in the browser the session already has open,
+    // on the page the previous step left behind. Everything below is the
+    // same either way: the steps cannot tell the difference.
+    const { browser, context, page } = session
+      ? await acquireSession(session, flow, browserType, device)
+      : await openBrowser(flow, browserType, device);
+
+    const recording = await startRecording(page, collector, capture);
+
+    let failure: any = null;
+
+    try {
       let currentStep = 0;
 
       for (const step of steps) {
@@ -807,9 +1077,50 @@ export const run = (ctx, yamlFile, stepParams, options: Record<string, any> = {}
           case 'assertTitle':
             assert(await page.title() === parameters.title);
             break;
-          case 'screenshot':
-            await page.screenshot({ path: parameters.path });
+          case 'screenshot': {
+            // A picture somebody asked for at this point of the script. It
+            // goes to the run, where the report shows it the moment it is
+            // taken -- and, for the scripts written before there was a run to
+            // keep it in, to the `path` they name as well.
+            const wanted = parameters || {};
+            const asked = String(wanted.type || path.extname(String(wanted.path || '')).slice(1)).toLowerCase();
+            const type = asked === 'jpeg' || asked === 'jpg' ? 'jpeg' : 'png';
+            const name = String(wanted.name || 'Screenshot');
+
+            const file = collector ? collector.file({ name, ext: type === 'jpeg' ? 'jpg' : 'png' }) : null;
+            const destination = file || wanted.path;
+
+            if (!destination) {
+              debug('Nowhere to keep the screenshot "%s": this run is not recorded', name);
+              break;
+            }
+
+            // Unlike the pictures a flow's `screenshot` setting takes, this
+            // one is a step: when it cannot be taken -- the element it names
+            // is not there -- the script has failed like at any other step
+            try {
+              await (wanted.selector ? page.locator(wanted.selector) : page).screenshot({
+                path: destination,
+                type,
+                ...(wanted.selector ? {} : { fullPage: Boolean(wanted.fullPage) }),
+                ...(type === 'jpeg' && wanted.quality !== undefined ? { quality: wanted.quality } : {}),
+                ...(wanted.timeout ? { timeout: wanted.timeout } : {})
+              });
+            }
+            catch (ex) {
+              if (collector && file) {collector.discard(file);}
+              throw ex;
+            }
+
+            if (collector && file) {
+              if (wanted.path) {
+                fs.mkdirSync(path.dirname(path.resolve(wanted.path)), { recursive: true });
+                fs.copyFileSync(file, wanted.path);
+              }
+              collector.add({ name, file });
+            }
             break;
+          }
           case 'waitForInput':
             process.stdout.write(colors.yellow.bold('      Enter an input and press enter to continue: '));
             await new Promise<void>(resolve => process.stdin.once('data', (key) => {
@@ -849,11 +1160,41 @@ export const run = (ctx, yamlFile, stepParams, options: Record<string, any> = {}
         currentStep++;
       }
 
-      // Teardown
+      // The page as the script left it. For `on-failure` it is taken all the
+      // same and held: the script going through is not the step passing --
+      // its `test` has yet to look at what came back, and by then the
+      // browser is gone
+      if (capture.screenshot !== 'off') {
+        await shoot(page, collector, { name: 'End of step', when: keptWhen(capture.screenshot) });
+      }
+    }
+    catch (error) {
+      debug('Flow execution failed: %s', error.message);
+      failure = error;
+
+      // The page at the moment it broke -- not waited for long: a page that
+      // hung is why some scripts fail, and it will not answer this either
+      if (capture.screenshot !== 'off') {
+        await shoot(page, collector, {
+          name: 'Failure',
+          when: keptWhen(capture.screenshot),
+          timeout: FAILURE_SCREENSHOT_TIMEOUT
+        });
+      }
+    }
+
+    // Before anything closes: stopping is what saves the video
+    await stopRecording(recording, collector, capture);
+
+    // Teardown. A script that failed closes its browser like one that did
+    // not: what there was to see is in the screenshot and the recording now,
+    // and a browser left behind is one nobody is going to close.
+    try {
       if (session) {
         // The browser belongs to the session, not to this run: it closes when
-        // the step says so, or when the runner ends the flow
-        if (endSession) {
+        // the step says so, or when the runner ends the flow -- which is what
+        // a step that failed is about to make happen
+        if (endSession && !failure) {
           await closeSession(session);
         } else {
           debug('Leaving session "%s" open for the next step', session);
@@ -865,22 +1206,27 @@ export const run = (ctx, yamlFile, stepParams, options: Record<string, any> = {}
       } else {
         debug('Keeping browser open as requested');
       }
-      // Everything the run picked up off the browser, in one object: what
-      // `scrape` read off the page, and what `cookies` and `storage` read out
-      // of the browser itself. It is the body of the step, so a flow asserts
-      // on it with `test.body` and keeps what it wants with the step's
-      // `memory` mapping -- nothing here reaches the flow memory on its own.
-      const allScrappedData = steps
-        .filter(step => HARVESTING_METHODS.includes(step.method))
-        .map(step => step.result)
-        .reduce((acc, result) => Object.assign(acc, result), {});
-
-      debug('Flow completed successfully. Harvested data: %O', allScrappedData);
-      resolve([null, null, allScrappedData]);
-
-    } catch (error) {
-      debug('Flow execution failed: %s', error.message);
-      reject(error);
     }
-  });
+    catch (ex) {
+      // The step already has a reason to fail: it is the one worth reading
+      if (!failure) {throw ex;}
+      debug('Could not close the browser after the failure: %s', ex.message);
+    }
+
+    if (failure) {throw failure;}
+
+    // Everything the run picked up off the browser, in one object: what
+    // `scrape` read off the page, and what `cookies` and `storage` read out
+    // of the browser itself. It is the body of the step, so a flow asserts
+    // on it with `test.body` and keeps what it wants with the step's
+    // `memory` mapping -- nothing here reaches the flow memory on its own.
+    const allScrappedData = steps
+      .filter(step => HARVESTING_METHODS.includes(step.method))
+      .map(step => step.result)
+      .reduce((acc, result) => Object.assign(acc, result), {});
+
+    debug('Flow completed successfully. Harvested data: %O', allScrappedData);
+
+    return [null, null, allScrappedData];
+  })();
 };

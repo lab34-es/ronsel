@@ -6,6 +6,7 @@ import fs from 'fs';
 
 import * as mimicing from '../mimicing';
 import * as cookieJars from '../cookieJars';
+import * as attachments from '../attachments';
 import * as apps from '../applications';
 import * as replacer from '../replacer';
 import * as memory from '../memory';
@@ -111,10 +112,16 @@ const buildData = (data, flow) => {
   return data;
 };
 
-const executeStep = async (flow, step, attemptNumber = 0) => {
+const executeStep = async (flow, step, collector: attachments.Collector, attemptNumber = 0) => {
   const { application, method, parameters } = step;
 
   const stepIndex = flow.steps.findIndex(s => s.id === step.id);
+
+  // Every attempt starts with nothing to show: a step that is tried again
+  // reports its last attempt, for its screenshots as for its response. All
+  // three ways back in come through here -- the first run, a method that
+  // answered nothing, and a test that asked for another go
+  collector.reset();
 
   const params = buildData(parameters, flow);
 
@@ -142,7 +149,17 @@ const executeStep = async (flow, step, attemptNumber = 0) => {
       // application only has to hand its context to `playwright.run` or to
       // `httpClient`
       session: step.session,
-      closeSession: step.closeSession
+      closeSession: step.closeSession,
+      // Where the step puts what it leaves to be looked at, and what it was
+      // asked to capture: the step's own word first, then the document's.
+      // They travel the same way the session does, because the context is
+      // all of the flow that `playwright.run` ever sees. What the words mean
+      // -- and whether they are words at all -- is the helper's to say, so a
+      // flow that never opens a browser is never told off for them
+      attachments: collector,
+      screenshot: step.screenshot ?? flow.screenshot,
+      video: step.video ?? flow.video,
+      gif: step.gif ?? flow.gif
     },
     params,
     flow
@@ -170,7 +187,7 @@ const executeStep = async (flow, step, attemptNumber = 0) => {
         }
 
         // Let's retry
-        return executeStep(flow, step, attemptNumber + 1);
+        return executeStep(flow, step, collector, attemptNumber + 1);
       }
       else {
         throw new Error('max retries reached');
@@ -246,7 +263,7 @@ const processor = async (flow, opts) => {
       }
     }
 
-    if (!mimicing.validate(plannedSteps)) {
+    if (!await mimicing.validate(plannedSteps)) {
       flow.execution.status = 'error';
       flow.execution.error = {
         name: 'InvalidMimic',
@@ -267,6 +284,12 @@ const processor = async (flow, opts) => {
     // Send the diagram to the client, so the flow can be visualized
     flow.reporter.diagram();
 
+    // What each step leaves to be looked at, by position. Kept out here
+    // because a step whose test asks for another go comes back round the loop
+    // as the same step: its collector has to remember what the attempt
+    // before wrote, to take it away
+    const collectors: attachments.Collector[] = [];
+
     // Use a for loop with index as the control variable instead of for...of
     // This allows us to control which step to execute next
     for (let i = 0; i < flow.steps.length; i++) {
@@ -286,6 +309,14 @@ const processor = async (flow, opts) => {
         flow.reporter.stepUpdate(step.id);
         continue;
       }
+
+      collectors[i] = collectors[i] || attachments.collector({
+        flow,
+        stepId: step.id,
+        stepIndex: i,
+        target: opts.attachments
+      });
+      const collector = collectors[i];
 
       try {
         // Execute the method and log the result. Pass each property in step.data as a separate argument.
@@ -316,7 +347,7 @@ const processor = async (flow, opts) => {
           throw new Error(`Method not found: ${method} in ${application}`);
         }
 
-        const [request, headers, status, body, memory] = await executeStep(flow, step);
+        const [request, headers, status, body, memory] = await executeStep(flow, step, collector);
 
         flow.steps[i].execution.times.end = Date.now();
         flow.steps[i].execution.times.duration =
@@ -405,6 +436,11 @@ const processor = async (flow, opts) => {
         else {
           flow.steps[i].execution.status = 'passed';
         }
+
+        // The step passed: what was only worth keeping had it failed goes,
+        // and what was waiting for the step to be over is made. Before the
+        // update, which is the step's last and has to carry all of it
+        await collector.settle(false);
         flow.reporter.stepUpdate(id);
 
         // `closeSession` ends the session for `httpClient` as it does for the
@@ -442,6 +478,11 @@ const processor = async (flow, opts) => {
           code: described.code ?? 7,
           stepId: step.id
         };
+
+        // However it failed -- the method threw, or its test did not hold --
+        // this is where a failure's screenshot and recording are kept. Every
+        // failure of a step ends up here, and the update below is its last
+        await collector.settle(true);
         flow.reporter.stepUpdate(step.id);
         throw flow.steps[i].execution.error;
       }
@@ -493,6 +534,9 @@ const processor = async (flow, opts) => {
  * @param {Boolean} [opts.exitOnFailure] - false to hand a failure back to the
  *                   caller instead of exiting the process, which is what a
  *                   CLI run of several flows needs
+ * @param {Object} [opts.attachments] - Where the steps keep their screenshots
+ *                   and recordings: `{ runId, root, dir }`, as the test run
+ *                   gives it. Without one nothing is kept.
  * @param {Function} [opts.onFinished] - Called exactly once when the run is
  *                   over (passed or failed), with the executed flow. This is
  *                   how test runs get recorded, so it runs after the lock is
@@ -516,7 +560,11 @@ const run = async (flow, opts, release) => {
     status: 'running',
     times: {
       start: Date.now()
-    }
+    },
+    // The test run this execution is recorded in, when it is recorded: what
+    // a step leaves to be looked at is fetched from the run, so whoever
+    // watches the execution has to know which one it is
+    ...(opts.attachments && opts.attachments.runId ? { run: opts.attachments.runId } : {})
   };
 
   // Report it

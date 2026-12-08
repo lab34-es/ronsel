@@ -4,6 +4,7 @@ import path from 'path';
 import * as paths from './paths';
 import * as markdownFlows from './markdownFlows';
 import * as testRunReport from './testRunReport';
+import * as attachments from './attachments';
 import { sensitive } from './reporter';
 
 /**
@@ -18,6 +19,7 @@ import { sensitive } from './reporter';
  *   test-runs/<date_time>-<environment>/
  *     run.json                    # the summary the UI lists
  *     <flow relative path>.md     # a copy of each executed flow
+ *     attachments/<flow>/<step>/  # what its steps left to be looked at
  *
  * Each copy is the flow's own markdown with the execution written into it: a
  * `testRun` frontmatter block for the flow as a whole, and a ```step-result
@@ -168,6 +170,12 @@ const resultForStep = (step) => {
   if (step.request !== undefined && step.request !== null) { result.request = masked(step.request); }
   if (step.response !== undefined && step.response !== null) { result.response = masked(step.response); }
   if (step.testReport !== undefined && step.testReport !== null) { result.testReport = masked(step.testReport); }
+
+  // The screenshots and recordings of the step: where they are, not what
+  // they show. Nothing to mask in a list of paths -- and nothing that could
+  // mask the pictures themselves, which hold whatever the page did
+  const kept = attachments.entries(step.attachments);
+  if (kept.length) { result.attachments = kept; }
 
   return result;
 };
@@ -365,6 +373,34 @@ const create = async ({ trigger, environment, folder, view, flows, io }: {
 };
 
 export { create };
+
+/**
+ * Where the screenshots and recordings of one flow of the run go: a folder of
+ * its own under the run's `attachments`, named after the flow and numbered by
+ * its place in the run -- which is what keeps two flows called the same in
+ * different folders apart, without a path as deep as theirs.
+ *
+ * This is what the runner is handed. It never learns anything else about the
+ * run: the files are written while the flow is going, long before the copy
+ * with the results is.
+ *
+ * @param {TestRun} run
+ * @param {string} file - The flow's file inside the run folder
+ * @returns {AttachmentTarget}
+ */
+const attachmentsFor = (run: TestRun, file: string): attachments.AttachmentTarget => {
+  const position = run.summary.flows.findIndex(flow => flow.file === file);
+  const number = String((position === -1 ? run.summary.flows.length : position) + 1).padStart(2, '0');
+  const name = String(file || '').replace(/\\/g, '/').replace(/\.(md|markdown)$/i, '');
+
+  return {
+    runId: run.id,
+    root: run.dir,
+    dir: [attachments.DIRECTORY, `${number}-${attachments.slug(name, 'flow')}`].join('/')
+  };
+};
+
+export { attachmentsFor };
 
 /**
  * Mark a flow of the run as running.
@@ -620,7 +656,7 @@ const writeCopy = (run, file, content) => {
  * and closes the run in one go.
  *
  * @param {Object} options - { trigger, environment, file, title, content, io }
- * @returns {Promise<{run: TestRun, onFinished: Function, discard: Function}>}
+ * @returns {Promise<{run: TestRun, attachments: AttachmentTarget, onFinished: Function, discard: Function}>}
  */
 const single = async ({ trigger, environment, file, title, content, io }: {
   trigger: TestRunSummary['trigger'];
@@ -635,6 +671,9 @@ const single = async ({ trigger, environment, file, title, content, io }: {
 
   return {
     run,
+    // Handed to the runner with onFinished: where the flow's screenshots and
+    // recordings are written while it runs
+    attachments: attachmentsFor(run, file),
     onFinished: async (flow) => {
       flowFinished(run, file, { content, flow });
       await finalize(run);
@@ -779,6 +818,7 @@ const executeFolderRun = async (run: TestRun, targets, { environment, cli = fals
       // One failing flow must not take the rest of the run with it: the
       // caller reads the summary and decides what the failure means
       exitOnFailure: false,
+      attachments: attachmentsFor(run, target.file),
       // The runner calls this after the lock is released, so the next
       // flow of the loop can start
       onFinished: async (flow) => {
@@ -999,8 +1039,20 @@ const getFlow = async (id, file) => {
   }
 
   const raw = fs.readFileSync(absolute, 'utf8');
-  const { content, results } = markdownFlows.extractResults(raw);
+  const { content, results: stored } = markdownFlows.extractResults(raw);
   const parsed = markdownFlows.parse(content);
+
+  // The copy is a document like any other, and what it says about
+  // attachments becomes addresses on a page: only what a run could have
+  // written is passed on
+  const results = Object.fromEntries(Object.entries<any>(stored || {}).map(([index, result]) => {
+    if (!result || typeof result !== 'object' || !('attachments' in result)) { return [index, result]; }
+
+    const { attachments: listed, ...rest } = result;
+    const kept = attachments.entries(listed);
+
+    return [index, kept.length ? { ...rest, attachments: kept } : rest];
+  }));
 
   return {
     runId: path.basename(dir),
@@ -1017,3 +1069,29 @@ const getFlow = async (id, file) => {
 };
 
 export { getFlow };
+
+/**
+ * One screenshot or recording of a run, for whoever serves it.
+ *
+ * The address is the attachment's own `path`, so the same relative link
+ * works from a page of the UI and from the run's report.html. Anything that
+ * is not a file a run keeps, inside the attachments folder of this run, is
+ * not found -- there is no other answer to give somebody guessing.
+ *
+ * @param {string} id - The run id
+ * @param {string|string[]} file - The path from the run folder, starting at
+ *                                 `attachments`, whole or in segments
+ * @returns {Promise<{root: string, path: string, kind: string, contentType: string}>}
+ */
+const attachment = async (id, file: string | string[]) => {
+  const dir = await resolveRunDir(id);
+  const found = attachments.locate(dir, file);
+
+  if (!found) {
+    throw new Error('Attachment not found');
+  }
+
+  return { root: dir, path: found.relative, kind: found.kind, contentType: found.contentType };
+};
+
+export { attachment };

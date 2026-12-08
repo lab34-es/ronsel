@@ -10,7 +10,12 @@ jest.mock('../src/helpers/markdownFlows');
 jest.mock('../src/helpers/runner/v1');
 jest.mock('../src/helpers/testRuns', () => ({
   copyFileName: jest.fn(async () => 'a.md'),
-  single: jest.fn(async () => ({ run: { id: 'run-1' }, onFinished: jest.fn(), discard: jest.fn() })),
+  single: jest.fn(async () => ({
+    run: { id: 'run-1' },
+    attachments: { runId: 'run-1', root: '/ctx/test-runs/run-1', dir: 'attachments/01-a' },
+    onFinished: jest.fn(),
+    discard: jest.fn()
+  })),
   runViewFromCli: jest.fn()
 }));
 jest.mock('../src/helpers/bases', () => ({
@@ -501,7 +506,11 @@ describe('cli --file', () => {
     );
     expect(runner.run).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ onFinished: expect.any(Function) })
+      expect.objectContaining({
+        onFinished: expect.any(Function),
+        // Where the steps keep their screenshots and recordings: the run's
+        attachments: { runId: 'run-1', root: '/ctx/test-runs/run-1', dir: 'attachments/01-a' }
+      })
     );
   });
 

@@ -802,6 +802,9 @@ async function main() {
         content: flowContent
       });
       options.onFinished = record.onFinished;
+      // Screenshots and recordings go in the folder of the run: a run that
+      // could not be recorded has none, and keeps none
+      options.attachments = record.attachments;
     } catch (error) {
       console.error(`Could not record the test run: ${error.message}`);
     }

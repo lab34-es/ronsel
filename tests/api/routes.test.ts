@@ -13,6 +13,10 @@ jest.mock('../../src/helpers/envTransfer');
 jest.mock('../../src/helpers/context');
 jest.mock('../../src/helpers/testRuns');
 
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+
 import express from 'express';
 import request from 'supertest';
 
@@ -404,6 +408,71 @@ describe('/api/test-runs', () => {
   test('GET /:id/flow maps a missing copy to 404', async () => {
     (testRuns.getFlow as jest.Mock).mockRejectedValue(new Error('Flow not found'));
     expect((await request(app).get('/api/test-runs/r1/flow')).status).toBe(404);
+  });
+
+  describe('GET /:id/attachments/*', () => {
+    // The helper is mocked, the file is not: what is being tested is that it
+    // is really sent, with the type the run gave it
+    let root: string;
+    const relative = 'attachments/01-pay/02-browser-signin/01-order-confirmed.png';
+    const bytes = Buffer.from('0123456789');
+
+    beforeAll(() => {
+      root = fs.mkdtempSync(path.join(os.tmpdir(), 'ronsel-routes-'));
+      fs.mkdirSync(path.dirname(path.join(root, relative)), { recursive: true });
+      fs.writeFileSync(path.join(root, relative), bytes);
+    });
+
+    afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
+
+    const found = (overrides = {}) => ({ root, path: relative, kind: 'image', contentType: 'image/png', ...overrides });
+
+    test('sends the file, as what it is and nothing else', async () => {
+      (testRuns.attachment as jest.Mock).mockResolvedValue(found());
+
+      const res = await request(app).get(`/api/test-runs/r1/${relative}`);
+
+      expect(res.status).toBe(200);
+      expect(res.headers['content-type']).toBe('image/png');
+      expect(res.headers['x-content-type-options']).toBe('nosniff');
+      expect(Buffer.compare(res.body, bytes)).toBe(0);
+    });
+
+    test('passes the run and the path on, one decoded segment at a time', async () => {
+      (testRuns.attachment as jest.Mock).mockResolvedValue(found());
+
+      await request(app).get('/api/test-runs/r1/attachments/01-pay/a%20b/..%2Fc.png');
+
+      expect(testRuns.attachment).toHaveBeenCalledWith('r1', ['attachments', '01-pay', 'a b', '../c.png']);
+    });
+
+    test('answers part of a file, which is how a video is scrubbed', async () => {
+      (testRuns.attachment as jest.Mock).mockResolvedValue(found({ contentType: 'video/webm' }));
+
+      const res = await request(app).get(`/api/test-runs/r1/${relative}`).set('Range', 'bytes=2-5');
+
+      expect(res.status).toBe(206);
+      expect(res.headers['content-range']).toBe('bytes 2-5/10');
+      expect(res.headers['content-type']).toBe('video/webm');
+    });
+
+    test('a path that is not an attachment of the run is a 404', async () => {
+      (testRuns.attachment as jest.Mock).mockRejectedValue(new Error('Attachment not found'));
+
+      const res = await request(app).get('/api/test-runs/r1/attachments/nope.png');
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({ error: 'Attachment not found' });
+    });
+
+    test('a file that went away between being found and being sent is a 404 too', async () => {
+      (testRuns.attachment as jest.Mock).mockResolvedValue(found({ path: 'attachments/gone.png' }));
+
+      const res = await request(app).get('/api/test-runs/r1/attachments/gone.png');
+
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({ error: 'Attachment not found' });
+    });
   });
 });
 

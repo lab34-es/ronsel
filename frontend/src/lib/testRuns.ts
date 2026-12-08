@@ -17,6 +17,26 @@ export function testRunReportUrl(id) {
   return `/api/test-runs/${encodeURIComponent(id)}/report`;
 }
 
+/**
+ * URL of one screenshot or recording of a run (served by the API).
+ *
+ * `path` is the attachment's own, relative to the run folder and starting at
+ * `attachments/`. It is encoded a segment at a time: the slashes are the
+ * address, everything between them is a name.
+ */
+export function testRunAttachmentUrl(id, path) {
+  const segments = String(path || '').split('/').filter(Boolean).map(encodeURIComponent);
+  return `/api/test-runs/${encodeURIComponent(id)}/${segments.join('/')}`;
+}
+
+/** "48 KB" / "1.2 MB" from a size in bytes. */
+export function formatBytes(bytes) {
+  if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes <= 0) { return null; }
+  if (bytes < 1024) { return `${bytes} B`; }
+  if (bytes < 1024 * 1024) { return `${Math.round(bytes / 1024)} KB`; }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 /** A run (or run flow) status as the StatusDot understands it. */
 export function dotStatus(status) {
   if (status === 'running' || status === 'pending') { return 'running'; }

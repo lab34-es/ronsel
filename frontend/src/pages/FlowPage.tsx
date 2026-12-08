@@ -484,6 +484,8 @@ export function FlowPage() {
       step,
       stepData: stepId ? run?.steps?.[stepId] : undefined,
       inputRequest: stepId ? run?.inputs?.[stepId] : null,
+      // What a browser step photographed or filmed lives in the test run
+      runId: run?.execution?.run,
       xrayTest: xrayTestFor(step?.testKey),
       jiraBaseUrl: xray.jiraBaseUrl,
       error: stepErrors.get(stepIndex),
