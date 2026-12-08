@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.1.0](https://github.com/lab34-es/ronsel/compare/v3.0.0...v3.1.0) (2026-12-08)
+
+
+### Features
+
+* screenshots, video and gif for browser steps, shown live in the report ([#75](https://github.com/lab34-es/ronsel/issues/75)) ([968d3c6](https://github.com/lab34-es/ronsel/commit/968d3c67fa3e4c818aed1b636d98664504aa7842))
+
 ## [3.0.0](https://github.com/lab34-es/ronsel/compare/v2.1.0...v3.0.0) (2026-12-03)
 
 
