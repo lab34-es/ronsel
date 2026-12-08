@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 
 import * as markdownFlows from './markdownFlows';
+import * as attachments from './attachments';
 import type { TestRunSummary, TestRunFlowSummary } from './testRuns';
 
 /**
@@ -13,6 +14,13 @@ import type { TestRunSummary, TestRunFlowSummary } from './testRuns';
  * the response that broke it), and one square per flow grouped by suite.
  * The file opens anywhere -- a browser tab, an email attachment, a CI
  * artifact -- with no server behind it.
+ *
+ * The one thing it does not carry inside is what the steps left to be looked
+ * at. A screenshot or a video is a file of the run, in its `attachments`
+ * folder, and the report shows it from there, by its path from the run
+ * folder: next to its run -- opened from disk, or served by the API -- it has
+ * every picture, and a copy sent off on its own has the frames where they
+ * would be.
  *
  * Everything here reads the run folder directly (run.json plus the stored
  * flow copies), so the report can also be rebuilt on demand for runs
@@ -75,13 +83,29 @@ const jsonLine = (value, max = 2000) => {
   return text.length > max ? `${text.slice(0, max)}…` : text;
 };
 
+/** "34 KB" / "1.2 MB" from a size in bytes. */
+const size = (bytes) => {
+  if (typeof bytes !== 'number' || !isFinite(bytes) || bytes <= 0) { return null; }
+  if (bytes < 1024) { return `${bytes} B`; }
+  if (bytes < 1024 * 1024) { return `${Math.round(bytes / 1024)} KB`; }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+};
+
+/**
+ * An attachment's path as an address: from the run folder, which is where
+ * the report is -- on disk next to `attachments/`, and over the API one
+ * segment below the run, where the same relative link lands on the route
+ * that serves them.
+ */
+const address = (relative) => String(relative || '').split('/').map(encodeURIComponent).join('/');
+
 /* ------------------------------------------------------------ collecting */
 
 /**
  * The details of one flow, read from its stored copy: every step with how
- * it went and how long it took, and -- for the steps that failed -- what
- * they had to say (assertion errors, execution errors, the response that
- * was asserted on).
+ * it went, how long it took and what it left to be looked at, and -- for the
+ * steps that failed -- what they had to say (assertion errors, execution
+ * errors, the response that was asserted on).
  *
  * A copy that is missing or does not parse must not take the report down --
  * the run summary's own error message is evidence enough.
@@ -127,7 +151,10 @@ const flowDetails = (dir, entry) => {
     details.steps.push({
       no: at + 1,
       name: took ? `${name} · ${took}` : name,
-      status: failed ? 'failed' : (status === 'passed' ? 'passed' : 'skipped')
+      status: failed ? 'failed' : (status === 'passed' ? 'passed' : 'skipped'),
+      // Screenshots and recordings, of the steps that passed as much as of
+      // the one that did not: evidence that something worked is evidence too
+      attachments: attachments.entries(result.attachments)
     });
 
     if (!failed) { return; }
@@ -179,15 +206,45 @@ const dot = (flow: TestRunFlowSummary) => {
   return `<span class="dot" style="background:${color}" title="${escapeHtml(flow.title || flow.file)}"></span>`;
 };
 
-/** The step lines of a flow: mark, number, name and how long it took. */
+/**
+ * What a step left to be looked at: each picture as itself, each recording
+ * as something to play. They are `src`'d, not embedded -- the files stay
+ * where the run keeps them. A picture is also a link to itself, because the
+ * size it is shown at is rarely the size worth reading it at.
+ */
+const media = (entries) => {
+  if (!Array.isArray(entries) || !entries.length) { return ''; }
+
+  const figures = entries.map(entry => {
+    const src = escapeHtml(address(entry.path));
+    const name = escapeHtml(entry.name);
+    const caption = [name, size(entry.size)].filter(Boolean).join(' · ');
+
+    const shown = entry.kind === 'video'
+      ? `<video controls preload="metadata" src="${src}" title="${name}"></video>`
+      : `<a href="${src}" target="_blank" rel="noopener"><img loading="lazy" src="${src}" alt="${name}"></a>`;
+
+    return `<figure>${shown}<figcaption>${caption}</figcaption></figure>`;
+  });
+
+  return `<div class="media">\n${figures.join('\n')}\n</div>`;
+};
+
+/**
+ * The step lines of a flow: mark, number, name and how long it took, and
+ * under each one whatever it left to be looked at.
+ */
 const stepLines = (steps) => steps
   .map(step => [
-    '<div class="step">',
-    `<span class="mark" style="color:${COLORS[step.status]}">${MARKS[step.status]}</span>`,
-    `<span class="no">${step.no}</span>`,
-    `<span class="text ${step.status}">${escapeHtml(step.name)}</span>`,
-    '</div>'
-  ].join(''))
+    [
+      '<div class="step">',
+      `<span class="mark" style="color:${COLORS[step.status]}">${MARKS[step.status]}</span>`,
+      `<span class="no">${step.no}</span>`,
+      `<span class="text ${step.status}">${escapeHtml(step.name)}</span>`,
+      '</div>'
+    ].join(''),
+    media(step.attachments)
+  ].filter(Boolean).join('\n'))
   .join('\n');
 
 /** One flow inside an expanded suite: its outcome, then its steps. */
@@ -381,6 +438,11 @@ body { margin: 0; background: #E9E7E4; color: #201F1D;
 .step .no { color: #9B9797; width: 16px; flex-shrink: 0; }
 .step .text.failed { color: #B3402F; }
 .step .text.skipped { color: #9B9797; }
+.media { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 16px; margin: 4px 0 10px 42px; }
+.media figure { margin: 0; max-width: min(100%, 360px); }
+.media img, .media video { display: block; max-width: 100%; max-height: 260px;
+  background: #FFFFFF; border: 1px solid #D8D5D1; }
+.media figcaption { margin-top: 4px; font-size: 11px; color: #9B9797; }
 .console { background: #201F1D; color: #C9C6C2; padding: 14px 16px;
   font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 12px; line-height: 1.6;
   overflow-x: auto; }

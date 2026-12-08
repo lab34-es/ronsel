@@ -87,6 +87,10 @@ test:
   watch the second step answer `401` instead.
 - Open `applications/browser/playwright.signIn.yaml` and set
   `launchOptions.headless` to `false` to watch the browser do it.
+- Or let the run keep it for you: add `video: on` (or `gif: on`, or
+  `screenshot: on-failure`) to the properties at the top of this document and
+  run it again. The recording shows under the first step, next to the
+  screenshot its script already takes.
 - The same three methods work against any site — see *Browser automation
   (Playwright)* in the help for sessions, which keep one browser alive across
   several steps.

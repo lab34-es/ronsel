@@ -34,7 +34,7 @@ describe('reporter.get', () => {
     for (const method of [
       'stepStart', 'stepUpdate', 'mimicStart', 'request', 'mimicRequest',
       'mimicResponse', 'mimicResponseBody', 'mimicFile', 'response', 'test',
-      'playwrightStep', 'execution', 'diagram', 'stepTestError',
+      'playwrightStep', 'attachment', 'execution', 'diagram', 'stepTestError',
       'inputRequest', 'inputResolved', 'stepSkip'
     ]) {
       expect(typeof reporter[method]).toBe('function');
@@ -411,6 +411,52 @@ describe('reporter.playwrightStep', () => {
   test('tolerates a step with no parameters', () => {
     expect(() => build().playwrightStep({}, 'goto', undefined)).not.toThrow();
     expect(printed()).toContain('GOTO');
+  });
+
+  test('a parameter left empty, or one that is not text, is not what gets shown', () => {
+    // `name:` with nothing after it is null in yaml, and a flag is a boolean
+    expect(() => build().playwrightStep({}, 'screenshot', { name: null, fullPage: true, selector: '#basket' }))
+      .not.toThrow();
+    expect(printed()).toContain('SCREENSHOT selector #basket');
+  });
+});
+
+describe('reporter.attachment', () => {
+  const shot = {
+    name: 'Order confirmed',
+    path: 'attachments/01-pay/01-browser-signin/01-order-confirmed.png',
+    kind: 'image'
+  };
+
+  test('says where a screenshot is, from the context folder', () => {
+    const flow = { ...flowFixture(), execution: { id: 'exec-1', status: 'running', run: '2026-08-20_14-30-05-local' } };
+
+    build({ flow }).attachment(shot);
+
+    const out = printed();
+    expect(out).toContain('IMAGE');
+    expect(out).toContain('Order confirmed');
+    expect(out).toContain('test-runs/2026-08-20_14-30-05-local/attachments/01-pay/01-browser-signin/01-order-confirmed.png');
+  });
+
+  test('a recording is called a video', () => {
+    build().attachment({ name: 'Video', path: 'attachments/01-pay/01-a/01-video.webm', kind: 'video' });
+
+    expect(printed()).toContain('VIDEO');
+  });
+
+  test('a run that is not recorded only has the path to give', () => {
+    build().attachment(shot);
+
+    expect(printed()).toContain(' attachments/01-pay/');
+    expect(printed()).not.toContain('test-runs/');
+  });
+
+  test('nothing is nothing to print', () => {
+    build().attachment(null);
+    build().attachment({ name: 'no path' });
+
+    expect(console.log).not.toHaveBeenCalled();
   });
 });
 

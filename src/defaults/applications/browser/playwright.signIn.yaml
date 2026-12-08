@@ -26,6 +26,14 @@ steps:
     parameters:
       selector: '[data-testid="page-title"]'
 
+  # Evidence of a moment: what the page looked like once it was signed in.
+  # The picture is kept with the test run and shown under the step, the
+  # moment it is taken. Unlike `screenshot: on` in a flow -- which is a way
+  # of watching a test -- this one is part of the script, and always taken.
+  - method: screenshot
+    parameters:
+      name: Signed in
+
   ## On the screen
   - method: scrape
     parameters:

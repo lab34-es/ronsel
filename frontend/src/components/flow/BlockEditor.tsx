@@ -32,6 +32,8 @@ export interface StepBinding {
   xrayTest?: any;
   jiraBaseUrl?: string;
   inputRequest?: any;
+  /** The test run the step's screenshots and recordings are fetched from. */
+  runId?: string;
   error?: string;
 }
 
@@ -1039,6 +1041,7 @@ export function BlockEditor({ value, onChange, resolveStep, onAnswerInput }: Blo
               jiraBaseUrl={binding.jiraBaseUrl}
               inputRequest={binding.inputRequest}
               onAnswerInput={onAnswerInput}
+              runId={binding.runId}
               sourceEditor={editing ? renderSource(block, index, kind) : null}
               onSourceClick={(event) => {
                 startEdit(block.id, caretFromPoint(event.nativeEvent, stepBody(block.text)));

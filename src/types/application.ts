@@ -18,6 +18,14 @@
  * editor useful rather than to police what a flow may do -- hence the index
  * signatures on the bags of data a flow carries around.
  */
+import type { Collector } from '../helpers/attachments';
+
+/**
+ * How a capture is asked for: never, always, or only for a step that ends up
+ * failing. `true` and `false` are `on` and `off`, which is what lets a flow
+ * property be a plain checkbox.
+ */
+export type Capture = boolean | 'off' | 'on' | 'on-failure';
 
 /** A JSON-ish value, as it travels through flow parameters, bodies and memory. */
 export type Json =
@@ -69,6 +77,23 @@ export interface Context {
    * closed, and the cookies the application kept under that name forgotten.
    */
   closeSession?: boolean;
+  /**
+   * Where the step keeps what it leaves to be looked at: screenshots and
+   * recordings, shown in the report as soon as each one exists.
+   *
+   * `playwright.run` uses it on its own. A method that has a picture of its
+   * own to show can too: `ctx.attachments?.add({ name, file })` takes a
+   * .png, .jpg, .gif or .webm in.
+   */
+  attachments?: Collector;
+  /**
+   * What the step was asked to capture, for `playwright.run` to read: the
+   * step's own `screenshot`, `video` and `gif`, or the flow's when the step
+   * says nothing.
+   */
+  screenshot?: Capture;
+  video?: Capture;
+  gif?: Capture;
   [key: string]: unknown;
 }
 
@@ -109,6 +134,14 @@ export interface Step {
   session?: string | false;
   /** End that session once this step is done with it: close the browser, forget the cookies. */
   closeSession?: boolean;
+  /**
+   * What a browser step captures, when it should differ from what the flow's
+   * frontmatter says: a picture of the page, a video of the script, a gif of
+   * it. `off`, `on` or `on-failure`.
+   */
+  screenshot?: Capture;
+  video?: Capture;
+  gif?: Capture;
   [key: string]: any;
 }
 

@@ -301,6 +301,8 @@ describe('flows.start', () => {
       expect.objectContaining({
         environment: 'local',
         reporter: { cli: false, server: 'socket' },
+        // Where its steps keep their screenshots and recordings as it runs
+        attachments: expect.objectContaining({ runId: expect.any(String), dir: expect.stringMatching(/^attachments\/01-/) }),
         // What records the run's test-run copy once the flow is over
         onFinished: expect.any(Function)
       })

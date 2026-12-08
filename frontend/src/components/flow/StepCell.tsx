@@ -36,6 +36,7 @@ export function StepCell({
   jiraBaseUrl,
   inputRequest = null,
   onAnswerInput = null,
+  runId = null,
   sourceEditor = null,
   onSourceClick = null,
   enabled = true,
@@ -134,6 +135,7 @@ export function StepCell({
         stepData={stepData}
         inputRequest={inputRequest}
         onAnswerInput={onAnswerInput}
+        runId={runId}
       />
     </div>
   );

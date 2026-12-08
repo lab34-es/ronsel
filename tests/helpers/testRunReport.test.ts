@@ -199,6 +199,119 @@ describe('the report of a failed run', () => {
   });
 });
 
+describe('what the steps left to be looked at', () => {
+  const shot = {
+    name: 'Order confirmed',
+    path: 'attachments/01-payments-pay/01-calculator-add/01-order-confirmed.png',
+    kind: 'image',
+    contentType: 'image/png',
+    size: 34816
+  };
+  const video = {
+    name: 'Video',
+    path: 'attachments/01-payments-pay/01-calculator-add/02-video.webm',
+    kind: 'video',
+    contentType: 'video/webm',
+    size: 1258291
+  };
+
+  /** A run of one flow whose first step carries `entries`. */
+  const reportWith = async (flow: any, entries: any[]) => {
+    const run = await testRuns.create({
+      trigger: 'folder', environment: 'local', flows: [{ file: 'payments/pay.md', title: 'Pay with card' }]
+    });
+    flow.steps[0].attachments = entries;
+    testRuns.flowFinished(run, 'payments/pay.md', { content: MARKDOWN, flow });
+    testRuns.finalize(run);
+
+    return testRuns.report(run.id);
+  };
+
+  test('a picture is in the report as itself, by where the run keeps it', async () => {
+    const html = await reportWith(passedFlow(), [shot]);
+
+    expect(html).toContain(
+      '<img loading="lazy" src="attachments/01-payments-pay/01-calculator-add/01-order-confirmed.png" alt="Order confirmed">'
+    );
+    // And a link to itself, for reading it at its own size
+    expect(html).toContain('<a href="attachments/01-payments-pay/01-calculator-add/01-order-confirmed.png" target="_blank"');
+    expect(html).toContain('Order confirmed · 34 KB');
+  });
+
+  test('a recording is in the report as something to play', async () => {
+    const html = await reportWith(passedFlow(), [video]);
+
+    expect(html).toContain(
+      '<video controls preload="metadata" src="attachments/01-payments-pay/01-calculator-add/02-video.webm" title="Video"></video>'
+    );
+    expect(html).toContain('Video · 1.2 MB');
+  });
+
+  test('nothing of them is embedded: the files stay the run\'s', async () => {
+    const html = await reportWith(passedFlow(), [shot, video]);
+
+    expect(html).not.toContain('data:image');
+    expect(html).not.toContain('data:video');
+  });
+
+  test('they sit under the step that left them, for a passed flow as for a failed one', async () => {
+    const passed = await reportWith(passedFlow(), [shot]);
+    expect(passed.indexOf('calculator add')).toBeLessThan(passed.indexOf('<div class="media">'));
+    expect(passed.indexOf('<div class="media">')).toBeLessThan(passed.indexOf('calculator subtract'));
+
+    const failed = await reportWith(failedFlow(), [shot, video]);
+    // Once on the failure card and once in its suite, like the steps themselves
+    expect(failed.match(/<div class="media">/g)).toHaveLength(2);
+    expect(failed.match(/<video /g)).toHaveLength(2);
+  });
+
+  test('a step that left nothing gets no room for it', async () => {
+    const html = await reportWith(passedFlow(), []);
+
+    expect(html).not.toContain('<div class="media">');
+    expect(html).not.toContain('<figure>');
+  });
+
+  test('a small file says its size in bytes, and one of no size says nothing', async () => {
+    const html = await reportWith(passedFlow(), [{ ...shot, size: 512 }, { ...video, size: 0 }]);
+
+    expect(html).toContain('Order confirmed · 512 B');
+    expect(html).toContain('<figcaption>Video</figcaption>');
+  });
+
+  test('what a copy claims is an attachment and is not is left out, and a name cannot become markup', () => {
+    const dir = path.join(RUNS_DIR, 'edited');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'a.md'), [
+      MARKDOWN.split('```step')[0] + '```step', 'application: calculator', 'method: add', '```',
+      '```step-result',
+      'execution: { status: passed }',
+      'attachments:',
+      '  - { name: \'"><script>alert(1)</script>\', path: "attachments/a b/x&y.png", kind: image, contentType: image/png, size: 1 }',
+      '  - { name: way out, path: "../../../../etc/passwd", kind: image, contentType: image/png, size: 1 }',
+      '  - { name: page, path: "attachments/x/evil.html", kind: image, contentType: image/png, size: 1 }',
+      '  - { name: script, path: "javascript:alert(1)//attachments/x.png", kind: image, contentType: image/png, size: 1 }',
+      '```',
+      ''
+    ].join('\n'), 'utf8');
+
+    const html = testRunReport.buildHtml({
+      id: 'edited', trigger: 'flow', environment: 'local', status: 'passed',
+      times: { start: 1000, end: 2000, duration: 1000 },
+      flows: [{ file: 'a.md', title: 'A', status: 'passed' }]
+    } as any, dir);
+
+    // The one real attachment, with its address encoded and its name escaped
+    expect(html).toContain('src="attachments/a%20b/x%26y.png"');
+    expect(html).toContain('alt="&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;"');
+    expect(html.match(/<img /g)).toHaveLength(1);
+    expect(html).not.toContain('<script>alert(1)</script>');
+    expect(html).not.toContain('etc/passwd');
+    expect(html).not.toContain('evil.html');
+    expect(html).not.toContain('javascript:');
+  });
+});
+
 describe('escaping', () => {
   test('what came from the outside cannot become markup', () => {
     const summary: any = {

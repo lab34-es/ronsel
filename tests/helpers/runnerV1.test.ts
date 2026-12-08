@@ -27,6 +27,8 @@ jest.mock('../../src/helpers/reporter', () => {
 });
 
 import fs from 'fs';
+import os from 'os';
+import path from 'path';
 
 import * as paths from '../../src/helpers/paths';
 import * as mimicing from '../../src/helpers/mimicing';
@@ -74,7 +76,7 @@ beforeEach(() => {
   jest.spyOn(fs, 'existsSync').mockReturnValue(true);
   jest.spyOn(fs, 'readFileSync').mockReturnValue('BASE_URL=http://x\n' as any);
 
-  (mimicing.validate as jest.Mock).mockReturnValue(true);
+  (mimicing.validate as jest.Mock).mockResolvedValue(true);
   (mimicing.load as jest.Mock).mockResolvedValue({});
   (mimicing.startStep as jest.Mock).mockResolvedValue([]);
   (tester.getReady as jest.Mock).mockResolvedValue(undefined);
@@ -595,13 +597,25 @@ describe('v1.run - steps that are switched off', () => {
 });
 
 describe('v1.run - mimic validation', () => {
+  // The helper looks the mimic files up on disk, so what it answers is a
+  // promise: a runner that did not wait for it would take any answer for yes
   test('an invalid mimic configuration fails the flow', async () => {
-    (mimicing.validate as jest.Mock).mockReturnValue(false);
+    (mimicing.validate as jest.Mock).mockResolvedValue(false);
     const flow = flowWith({ application: 'calculator', method: 'add' });
 
     await runCli(flow);
 
-    expect(flow.execution.error.name).toBe('InvalidMimic');
+    expect(flow.execution.error).toMatchObject({ name: 'InvalidMimic', code: 5 });
+    expect(calculatorAdd).not.toHaveBeenCalled();
+    expect(mimicing.load).not.toHaveBeenCalled();
+  });
+
+  test('a valid one lets the flow run', async () => {
+    const flow = flowWith({ application: 'calculator', method: 'add' });
+
+    await runCli(flow);
+
+    expect(flow.execution.status).toBe('passed');
   });
 });
 
@@ -917,5 +931,236 @@ describe('v1.run - cookies', () => {
     ));
 
     expect(closeSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('v1.run - what a step leaves to be looked at', () => {
+  // A real folder: the collector writes and deletes files, and that is the
+  // thing being tested. `fs.existsSync` is mocked for this whole suite, so
+  // what is on disk is read off the folder instead.
+  let root: string;
+
+  const target = () => ({ runId: 'run-1', root, dir: 'attachments/01-pay' });
+
+  const filesOf = (stepFolder = '01-calculator-add') => {
+    try {
+      return fs.readdirSync(path.join(root, 'attachments', '01-pay', stepFolder));
+    }
+    catch {
+      return [];
+    }
+  };
+
+  /** A method that takes a picture, the way `playwright.run` does with its context. */
+  const shooting = (options: Record<string, any> = {}, result: any = [{}, 200, { ok: true }, {}]) =>
+    jest.fn(async (ctx) => {
+      const file = ctx.attachments.file({ name: 'Shot', ext: 'png' });
+      fs.writeFileSync(file, 'png');
+      ctx.attachments.add({ name: 'Shot', file, ...options });
+      return result;
+    });
+
+  /** What every update of the step said, in order. */
+  const updatesOf = (flow: Record<string, any>) => {
+    const updates: Array<{ status: string; attachments: string[] }> = [];
+    recorder.stepUpdate.mockImplementation(() => {
+      updates.push({
+        status: flow.steps[0].execution.status,
+        attachments: (flow.steps[0].attachments || []).map(item => item.name)
+      });
+    });
+    return updates;
+  };
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'ronsel-runner-'));
+  });
+
+  afterEach(() => {
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  test('the application is told what to capture: the step first, then the document', async () => {
+    const flow = {
+      ...flowWith({ application: 'calculator', method: 'add', screenshot: false, gif: 'on' }),
+      screenshot: 'on-failure',
+      video: 'on'
+    };
+
+    await runCli(flow);
+
+    expect(calculatorAdd.mock.calls[0][0]).toMatchObject({ screenshot: false, video: 'on', gif: 'on' });
+  });
+
+  test('a flow that asks for nothing says nothing', async () => {
+    await runCli(flowWith({ application: 'calculator', method: 'add' }));
+
+    const ctx = calculatorAdd.mock.calls[0][0];
+    expect(ctx.screenshot).toBeUndefined();
+    expect(ctx.video).toBeUndefined();
+    expect(ctx.gif).toBeUndefined();
+  });
+
+  test('a run that is not recorded has nowhere to keep anything', async () => {
+    const flow = flowWith({ application: 'calculator', method: 'add' });
+
+    await runCli(flow);
+
+    expect(calculatorAdd.mock.calls[0][0].attachments.enabled).toBe(false);
+    expect(flow.execution).not.toHaveProperty('run');
+  });
+
+  test('the execution says which test run its attachments are in', async () => {
+    const flow = flowWith({ application: 'calculator', method: 'add' });
+
+    await runCli(flow, { attachments: target() });
+
+    expect(flow.execution.run).toBe('run-1');
+    expect(calculatorAdd.mock.calls[0][0].attachments.enabled).toBe(true);
+  });
+
+  test('a picture is on the step while it is still running, and still there once it passed', async () => {
+    apps.applications.calculator = { add: shooting() };
+    const flow = flowWith({ application: 'calculator', method: 'add' });
+    const updates = updatesOf(flow);
+
+    await runCli(flow, { attachments: target() });
+
+    expect(updates).toContainEqual({ status: 'running', attachments: ['Shot'] });
+    expect(updates[updates.length - 1]).toEqual({ status: 'passed', attachments: ['Shot'] });
+    expect(flow.steps[0].attachments).toEqual([{
+      name: 'Shot',
+      path: 'attachments/01-pay/01-calculator-add/01-shot.png',
+      kind: 'image',
+      contentType: 'image/png',
+      size: 3
+    }]);
+    expect(filesOf()).toEqual(['01-shot.png']);
+  });
+
+  test('what was only for a failure is gone when the step passes', async () => {
+    apps.applications.calculator = { add: shooting({ when: 'on-failure' }) };
+    const flow = flowWith({ application: 'calculator', method: 'add' });
+    const updates = updatesOf(flow);
+
+    await runCli(flow, { attachments: target() });
+
+    expect(updates.every(update => update.attachments.length === 0)).toBe(true);
+    expect(flow.steps[0]).not.toHaveProperty('attachments');
+    expect(filesOf()).toEqual([]);
+  });
+
+  test('and kept when the method fails, in the last thing the step says', async () => {
+    apps.applications.calculator = {
+      add: jest.fn(async (ctx) => {
+        const file = ctx.attachments.file({ name: 'Failure', ext: 'png' });
+        fs.writeFileSync(file, 'png');
+        ctx.attachments.add({ name: 'Failure', file, when: 'on-failure' });
+        throw new Error('selector not found');
+      })
+    };
+    const flow = flowWith({ application: 'calculator', method: 'add' });
+    const updates = updatesOf(flow);
+
+    await runCli(flow, { attachments: target(), exitOnFailure: false });
+
+    expect(updates[updates.length - 1]).toEqual({ status: 'error', attachments: ['Failure'] });
+    expect(filesOf()).toEqual(['01-failure.png']);
+  });
+
+  test('and kept when the browser did its part but the test of the step did not hold', async () => {
+    apps.applications.calculator = { add: shooting({ when: 'on-failure' }) };
+    (tester.test as jest.Mock).mockResolvedValue({ hasErrors: true });
+    const flow = flowWith({ application: 'calculator', method: 'add', test: { status: 200 } });
+    const updates = updatesOf(flow);
+
+    await runCli(flow, { attachments: target(), exitOnFailure: false });
+
+    expect(flow.steps[0].execution.status).toBe('error');
+    expect(updates[updates.length - 1]).toEqual({ status: 'error', attachments: ['Shot'] });
+    expect(filesOf()).toEqual(['01-shot.png']);
+  });
+
+  test('a step tried again shows its last attempt, under a name the first never had', async () => {
+    apps.applications.calculator = { add: shooting() };
+    (tester.test as jest.Mock)
+      .mockResolvedValueOnce({ hasErrors: true })
+      .mockResolvedValue({ hasErrors: false });
+    const flow = flowWith({
+      application: 'calculator',
+      method: 'add',
+      test: { status: 200, retry: { times: 1, delay: 1 } }
+    });
+
+    await runCli(flow, { attachments: target() });
+
+    expect(apps.applications.calculator.add).toHaveBeenCalledTimes(2);
+    expect(flow.steps[0].execution.status).toBe('passed');
+    expect(flow.steps[0].attachments.map(item => item.path)).toEqual([
+      'attachments/01-pay/01-calculator-add/02-shot.png'
+    ]);
+    expect(filesOf()).toEqual(['02-shot.png']);
+  });
+
+  test('a method that answered nothing and is tried again starts clean too', async () => {
+    const add = jest.fn()
+      .mockImplementationOnce(async (ctx) => {
+        const file = ctx.attachments.file({ name: 'Shot', ext: 'png' });
+        fs.writeFileSync(file, 'png');
+        ctx.attachments.add({ file });
+        return [null, null, null];
+      })
+      .mockResolvedValue([{}, 200, { ok: true }, {}]);
+    apps.applications.calculator = { add };
+    const flow = flowWith({ application: 'calculator', method: 'add', retry: { times: 1, delay: 1 } });
+
+    await runCli(flow, { attachments: target() });
+
+    expect(add).toHaveBeenCalledTimes(2);
+    expect(flow.steps[0]).not.toHaveProperty('attachments');
+    expect(filesOf()).toEqual([]);
+  });
+
+  test('what is only made once the step is over is in its last update', async () => {
+    const produce = jest.fn(async (file: string) => { fs.writeFileSync(file, 'gif'); });
+    apps.applications.calculator = {
+      add: jest.fn(async (ctx) => {
+        ctx.attachments.defer({ name: 'Recording', ext: 'gif', produce });
+        return [{}, 200, { ok: true }, {}];
+      })
+    };
+    const flow = flowWith({ application: 'calculator', method: 'add' });
+    const updates = updatesOf(flow);
+
+    await runCli(flow, { attachments: target() });
+
+    expect(produce).toHaveBeenCalledTimes(1);
+    expect(updates[updates.length - 1]).toEqual({ status: 'passed', attachments: ['Recording'] });
+    // Nothing is said after it: whoever listens takes `passed` for the end
+    expect(updates.filter(update => update.status === 'passed')).toHaveLength(1);
+  });
+
+  test('each step keeps its own, in a folder of its own', async () => {
+    apps.applications.calculator = { add: shooting() };
+    const flow = flowWith(
+      { application: 'calculator', method: 'add' },
+      { application: 'calculator', method: 'add' }
+    );
+
+    await runCli(flow, { attachments: target() });
+
+    expect(flow.steps.map(step => step.attachments[0].path)).toEqual([
+      'attachments/01-pay/01-calculator-add-0/01-shot.png',
+      'attachments/01-pay/02-calculator-add-1/01-shot.png'
+    ]);
+  });
+
+  test('a step that is switched off is given nothing to keep things in', async () => {
+    const flow = flowWith({ application: 'calculator', method: 'add', enabled: false });
+
+    await runCli(flow, { attachments: target() });
+
+    expect(flow.steps[0].execution.status).toBe('skipped');
+    expect(filesOf()).toEqual([]);
   });
 });

@@ -4,6 +4,7 @@ import { AlertCircle, CheckCircle2, ChevronRight, CircleDashed, Keyboard, Loader
 import { Badge } from '@/components/ui/badge';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import CodeBlock from '@/components/shared/CodeBlock';
+import StepAttachments from '@/components/flow/StepAttachments';
 import StepInput from '@/components/flow/StepInput';
 import { cn } from '@/lib/utils';
 
@@ -164,9 +165,11 @@ function TestReport({ report }) {
 
 /**
  * The notebook "output cell": live execution details rendered below a step's
- * code block (status, request, response, assertions, errors).
+ * code block (status, request, response, assertions, errors), and what the
+ * step left to be looked at: the screenshots and recordings of a browser
+ * step, which are files of the test run `runId` names.
  */
-export function ExecutionOutput({ stepData, inputRequest = null, onAnswerInput = null }) {
+export function ExecutionOutput({ stepData, inputRequest = null, onAnswerInput = null, runId = null }) {
   const execution = stepData?.execution;
 
   if (!stepData || !execution) {
@@ -189,6 +192,7 @@ export function ExecutionOutput({ stepData, inputRequest = null, onAnswerInput =
   const response = skipped ? null : stepData.response;
   const request = skipped ? null : (stepData.request || stepData.parameters);
   const responseStatus = response?.status;
+  const attachments = Array.isArray(stepData.attachments) ? stepData.attachments : [];
 
   return (
     <div className="border-t bg-muted/20 px-4 py-3" data-role="execution-output">
@@ -219,6 +223,19 @@ export function ExecutionOutput({ stepData, inputRequest = null, onAnswerInput =
 
       {/* Runner error */}
       <ErrorReport error={execution.error} />
+
+      {/* Screenshots and recordings, each one as soon as it is written. Open
+          from the start: a picture is the one thing here that is read at a
+          glance, and on a failure it is usually the answer */}
+      {attachments.length > 0 && (
+        <Section
+          title="Attachments"
+          defaultOpen
+          badge={<Badge variant="secondary" className="ml-1 text-[10px]">{attachments.length}</Badge>}
+        >
+          <StepAttachments attachments={attachments} runId={runId} />
+        </Section>
+      )}
 
       {/* Request (parameters after replacers were applied) */}
       {request && Object.keys(request).length > 0 && (
