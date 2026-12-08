@@ -1,0 +1,16 @@
+{
+  "name": "ronsel",
+  "owner": {
+    "name": "Lab34"
+  },
+  "metadata": {
+    "description": "Agent skills for building end-to-end suites with Ronsel"
+  },
+  "plugins": [
+    {
+      "name": "ronsel",
+      "source": "./ai",
+      "description": "Plan an end-to-end regression suite for a codebase with Ronsel: lists the flows most worth covering, then writes the prompts that build the suite in batches."
+    }
+  ]
+}

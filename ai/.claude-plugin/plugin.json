@@ -1,0 +1,12 @@
+{
+  "name": "ronsel",
+  "description": "Plan an end-to-end regression suite for a codebase with Ronsel: lists the flows most worth covering, then writes the prompts that build the suite in batches.",
+  "author": {
+    "name": "Lab34",
+    "url": "https://github.com/lab34-es"
+  },
+  "homepage": "https://ronsel.lab34.es/",
+  "repository": "https://github.com/lab34-es/ronsel",
+  "license": "MIT",
+  "keywords": ["ronsel", "e2e", "end-to-end", "testing"]
+}
