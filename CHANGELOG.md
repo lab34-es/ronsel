@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.2.0](https://github.com/lab34-es/ronsel/compare/v3.1.0...v3.2.0) (2026-12-09)
+
+
+### Features
+
+* an agent skill that plans end-to-end coverage, installable from ai/skills ([#77](https://github.com/lab34-es/ronsel/issues/77)) ([b5a7a68](https://github.com/lab34-es/ronsel/commit/b5a7a68b61d6208eb872ab635c18a46769b69f9e))
+
 ## [3.1.0](https://github.com/lab34-es/ronsel/compare/v3.0.0...v3.1.0) (2026-12-08)
 
 
