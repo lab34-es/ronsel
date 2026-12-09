@@ -216,6 +216,45 @@ Open VSX is not set up: it needs the `lab34` publisher and its tokens.
 
 ---
 
+## The agent skills
+
+`ai/` is not a package tree: it is a Claude Code plugin, made of files an agent
+reads. `ai/skills/<name>/` is one skill -- a `SKILL.md` and what it cites next
+to it -- and `.claude-plugin/marketplace.json` at the root is what makes this
+repository a marketplace whose one plugin is the folder `./ai`. Nothing there
+names the skills: a plugin's `skills/` is scanned, so a new skill is a new
+folder. `ai/README.md` is where developers read how to install and use them.
+
+- **They are served from git, never from npm.** `ai/` is not in `files`, and
+  every installer reads the repository. Claude Code takes master: a change
+  reaches whoever updates the marketplace as soon as it is merged, whatever the
+  type of its commit. `gh skill install` takes the latest release tag, so
+  there a change arrives with the next release.
+- **No version in either manifest.** Without one Claude Code takes the commit
+  as the version, and the one rule above holds here too. The validator warns
+  about it; leave the warning.
+- **Two commands would put a second writer on the tags.** `gh skill publish`
+  and `claude plugin tag` each create a tag, and the first a GitHub release
+  with it. Neither is ever run in this repository.
+- **A skill restates what the tool does.**
+  `ai/skills/ronsel-e2e-plan/references/ronsel.md` tells an agent what a
+  context holds, what a step block accepts, which helpers exist, how a headless
+  run exits, and which `test:` blocks pass without asserting anything. It says
+  which version it was written against and sends the reader to the changelog
+  for anything newer, so it degrades honestly -- but a change to one of those
+  facts is a reason to open it.
+- **The name is the folder.** The `name` in a `SKILL.md` has to equal its
+  folder's: the Agent Skills specification asks for it. `tests/aiSkills.test.ts`
+  holds that, the specification's limits, that every path a `SKILL.md` cites
+  exists, and that the manifests point at real folders -- CI has no `claude`
+  to validate them with.
+
+`claude plugin validate .` and `claude plugin validate ai` check the manifests,
+and `claude --plugin-dir ai` loads the plugin for one session, which is how a
+change to a skill is tried before it is merged.
+
+---
+
 ## Working in this repo
 
 ```bash

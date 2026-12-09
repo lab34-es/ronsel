@@ -79,6 +79,9 @@ test:
   the repository you are in, or of another one.
 - **Write flows with AI.** Describe a scenario and get a flow built from your own
   applications — with local Ollama, Google Gemini or Anthropic.
+- **Plan a suite with a coding agent.** A skill for Claude Code and other agents
+  reads your codebase, lists the flows most worth covering, and writes the
+  prompts that build the suite batch by batch.
 - **Assertions built in.** Assert status and body, including JavaScript
   expressions, and reuse the same flows in CI/CD through the CLI.
 - **Mimic dependencies.** Fake what a dependency answers so failure scenarios
@@ -249,6 +252,27 @@ reports every step to the editor over the process's IPC channel, and is
 recorded in `test-runs` like any other. Each release attaches the extension's
 `.vsix` to its [GitHub release](https://github.com/lab34-es/ronsel/releases);
 install it with **Extensions: Install from VSIX...**.
+
+### With a coding agent
+
+[`ai/`](ai) holds skills for coding agents: instructions an agent loads when a
+task calls for them. `ronsel-e2e-plan` is for the day a system has no
+end-to-end suite yet. It reads the code, lists the flows most worth covering --
+whatever is tied to the system's core transaction, or where the logic is
+densest -- and waits for you to correct the list. Then it writes a kit of
+prompts to `e2e/<name>/prompts/`: one that builds the foundation, one that
+implements a batch of flows, one that audits a batch in a fresh session, and
+the catalogue of flows they all work from.
+
+In Claude Code:
+
+```bash
+claude plugin install ronsel --marketplace lab34-es/ronsel
+```
+
+and then ask which flows of the repository to cover with end-to-end tests, or
+call it by name: `/ronsel:ronsel-e2e-plan`. [`ai/README.md`](ai/README.md) has
+the install for other agents and what each step looks like.
 
 ## Documentation
 
