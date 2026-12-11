@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.2.1](https://github.com/lab34-es/ronsel/compare/v3.2.0...v3.2.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* skipCertCheck turns the certificate check off for its own request only ([#80](https://github.com/lab34-es/ronsel/issues/80)) ([944a47e](https://github.com/lab34-es/ronsel/commit/944a47e8fe65e07143418e4990dff858fa3c1506))
+* stop mimic servers when the flow ends, and keep them on loopback ([#79](https://github.com/lab34-es/ronsel/issues/79)) ([afa3a0f](https://github.com/lab34-es/ronsel/commit/afa3a0f56714c14bac2c3b88a1a82976d68fde3c))
+
 ## [3.2.0](https://github.com/lab34-es/ronsel/compare/v3.1.0...v3.2.0) (2026-12-09)
 
 
