@@ -39,7 +39,7 @@ Settle each of these for the system at hand. What you can settle by reading goes
 2. **Login state.** How does it travel: a cookie (the cookie jar, and how a flow keeps two users apart), or a token kept in the flow memory?
 3. **Fakes that refuse.** Can a mimic answer with the statuses the flows need (400, 500, a body with a field missing), and can two steps of one flow make the same dependency answer differently?
 4. **What a fake received.** How does a flow assert on the request a fake was sent?
-5. **Reaching the fakes.** The fakes open on the host. If the system under test runs in a container, it needs fixed ports and a host address it can resolve.
+5. **Reaching the fakes.** The fakes open on the host. If the system under test runs in a container, it needs fixed ports and a host address it can resolve. Up to 3.2.0 `httpServer` listens on every interface; after it, on 127.0.0.1 only, unless the configuration the mimic hands it has a `host` (`0.0.0.0`, say), which a container on Linux or a system on another machine needs. A fake is stopped when the flow ends.
 6. **Background work.** How will a flow drive queues and scheduled commands explicitly, so that a delay or a retry can be tested instead of waited for?
 7. **Browser flows.** When the system has a UI worth covering, how do Playwright sessions fit, and do they share login state with HTTP steps?
 8. **Dependencies that are not HTTP services.** An executable the system spawns, a file or folder it reads, an SDK with a fixed host. A mimic does not cover these: how is each one replaced (a stub on the `PATH`, a folder the stack points at, a setting), and how does a flow make it fail and see what it was given?

@@ -619,6 +619,26 @@ describe('v1.run - mimic validation', () => {
   });
 });
 
+describe('v1.run - mimics', () => {
+  test('are stopped once the flow has passed, before the next one can start', async () => {
+    let runningMeanwhile: boolean | undefined;
+    (mimicing.stopAll as jest.Mock).mockImplementation(async () => { runningMeanwhile = v1.isRunning(); });
+
+    await runCli(flowWith({ application: 'calculator', method: 'add' }));
+
+    expect(mimicing.stopAll).toHaveBeenCalledTimes(1);
+    expect(runningMeanwhile).toBe(true);
+  });
+
+  test('are stopped when the flow failed, too', async () => {
+    calculatorAdd.mockRejectedValue(new Error('boom'));
+
+    await runCli(flowWith({ application: 'calculator', method: 'add' }));
+
+    expect(mimicing.stopAll).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('v1.run - concurrency and API mode', () => {
   test('the API path answers immediately with the execution handle', async () => {
     const flow = flowWith({ application: 'calculator', method: 'add' });

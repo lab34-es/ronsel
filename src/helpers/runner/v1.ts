@@ -520,7 +520,10 @@ const processor = async (flow, opts) => {
     throw error;
   } finally {
     // Whatever listened for the flow stops with it, however it ended -- and
-    // before the lock is released, so the next run starts with none of it
+    // before the lock is released, so the next run starts with none of it.
+    // So does whatever was faked for it: a mimic left open would keep its port
+    // answering, and answer the next flow with this one's callback
+    await mimicing.stopAll();
     await tester.shutdown(flow);
   }
 };
