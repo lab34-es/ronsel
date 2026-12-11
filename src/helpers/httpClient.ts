@@ -1,3 +1,4 @@
+import https from 'https';
 import axios from 'axios';
 import createDebug from 'debug';
 
@@ -87,6 +88,45 @@ const throughJar = (jar, url: string, options) => {
   };
 };
 
+/** Where requests that skip the certificate check go, when they bring no agent of their own. */
+const uncheckedAgent = new https.Agent({ keepAlive: true, rejectUnauthorized: false });
+
+/**
+ * The axios options that make one request, and no other, skip the certificate
+ * check.
+ *
+ * Node also has a switch for the whole process, `NODE_TLS_REJECT_UNAUTHORIZED`,
+ * and it must never be used for this: whatever else is on its way at that
+ * moment -- another step, or the Jira and SharePoint clients with their
+ * credentials -- would go unchecked too. An agent is private to the requests
+ * that are given it, and so are the connections it leaves open: a checked
+ * request never ends up on a socket whose certificate nobody looked at.
+ *
+ * A method that passes its own agent, for a client certificate or a proxy,
+ * still has its requests carried by it. It is asked to skip the check for this
+ * request only, the agent itself is not changed, and if it says
+ * `rejectUnauthorized` on its own that is what counts.
+ *
+ * @param {Object} options - The axios options of the request. Not changed.
+ * @returns {Object} What to add to them.
+ */
+const withoutCertCheck = (options) => {
+  const theirs = options.httpsAgent;
+
+  return {
+    httpsAgent: !theirs ? uncheckedAgent : Object.create(theirs, {
+      // Read by axios when it opens a tunnel through a proxy
+      options: { value: { rejectUnauthorized: false, ...theirs.options } },
+      // Called by Node for everything else
+      addRequest: {
+        value: (request, target) => theirs.addRequest(request, { ...target, rejectUnauthorized: false })
+      }
+    }),
+    // HTTP/2 does not go through agents
+    http2Options: { rejectUnauthorized: false, ...options.http2Options }
+  };
+};
+
 /**
  * Generates request headers based on the context environment
  * @param {Object} ctx - The context object containing environment variables
@@ -139,7 +179,7 @@ const _fetch = (ctx, urlPath, opts?) => {
   
   // Extract special options and keep standard axios options
   const {
-    skipCertCheck, // Custom option to bypass SSL certificate validation
+    skipCertCheck, // Whether this request, and only this one, skips certificate validation
     cookies: useCookies, // Whether this request goes through a cookie jar
     session, // Whose jar, when it is not the step's
     ...options
@@ -165,13 +205,6 @@ const _fetch = (ctx, urlPath, opts?) => {
     }
   }
 
-  // Handle SSL certificate validation bypass if requested
-  const prevRejectUnauthorized = process.env.NODE_TLS_REJECT_UNAUTHORIZED;
-  if (skipCertCheck) {
-    // Setting to 0 disables certificate validation (use with caution)
-    process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
-  }
-  
   // Cookies, for an application that asked for them: the ones the jar holds
   // for this URL go out with the request, and what comes back is kept. Before
   // the request is logged, so the log shows the Cookie header that was sent
@@ -182,7 +215,7 @@ const _fetch = (ctx, urlPath, opts?) => {
   ctx.reporter.request(options.method, { url: fullUrl, options });
 
   // Prepare axios request configuration
-  const axiosRequest = Object.assign({}, { url: fullUrl }, options);
+  const axiosRequest = Object.assign({}, { url: fullUrl }, options, skipCertCheck ? withoutCertCheck(options) : {});
 
   // Perform the request and handle response processing
   return axios.request(axiosRequest)
@@ -194,12 +227,6 @@ const _fetch = (ctx, urlPath, opts?) => {
       // A 4xx or a 5xx sets cookies like any other response
       keepCookies(error && error.response);
       return formatResponse(ctx, error, meta);
-    })
-    .finally(() => {
-      // Restore original SSL certificate validation setting if it was changed
-      if (skipCertCheck) {
-        process.env.NODE_TLS_REJECT_UNAUTHORIZED = prevRejectUnauthorized;
-      }
     });
 };
 

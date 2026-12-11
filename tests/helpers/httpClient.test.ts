@@ -335,48 +335,37 @@ describe('httpClient', () => {
   });
 
   describe('SSL certificate handling', () => {
-    it('should bypass SSL certificate check when skipCertCheck is true', async () => {
-      // Store original value and delete it to ensure it's undefined
-      const originalValue = process.env.NODE_TLS_REJECT_UNAUTHORIZED;
-      delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
-      
-      const mockResponse = {
-        headers: { get: jest.fn().mockReturnValue('application/json') },
-        status: 200,
-        data: { success: true }
-      };
-      
-      (axios.request as jest.Mock).mockResolvedValue(mockResponse);
+    // What the options do on the wire is in httpClientCertificates.test.ts
+    const response = {
+      headers: { get: jest.fn().mockReturnValue('application/json') },
+      status: 200,
+      data: { success: true }
+    };
 
-      await httpClient.get(ctx, '/secure', { skipCertCheck: true });
+    it('should skip the check through the options of the request, and leave the method and the report out of it', async () => {
+      (axios.request as jest.Mock).mockResolvedValue(response);
 
-      // Verify that the environment variable was temporarily set to 0
-      expect(axios.request).toHaveBeenCalled();
-      
-      // After the request, the original value should be restored
-      // The httpClient sets it back to undefined string if it was undefined
-      expect(process.env.NODE_TLS_REJECT_UNAUTHORIZED).toBe('undefined');
-      
-      // Restore original value if it existed
-      if (originalValue !== undefined) {
-        process.env.NODE_TLS_REJECT_UNAUTHORIZED = originalValue;
-      }
+      const mine = { skipCertCheck: true };
+      await httpClient.get(ctx, '/secure', mine);
+
+      const [request] = (axios.request as jest.Mock).mock.calls[0];
+
+      expect(request.httpsAgent.options.rejectUnauthorized).toBe(false);
+      expect(request.http2Options).toEqual({ rejectUnauthorized: false });
+      expect(request).not.toHaveProperty('skipCertCheck');
+
+      expect(mine).toEqual({ skipCertCheck: true, method: 'GET' });
+      expect(mockReporter.request.mock.calls[0][1].options).not.toHaveProperty('httpsAgent');
     });
 
-    it('should not modify SSL settings when skipCertCheck is false', async () => {
-      const originalValue = process.env.NODE_TLS_REJECT_UNAUTHORIZED;
-      
-      const mockResponse = {
-        headers: { get: jest.fn().mockReturnValue('application/json') },
-        status: 200,
-        data: { success: true }
-      };
-      
-      (axios.request as jest.Mock).mockResolvedValue(mockResponse);
+    it('should not touch the request when skipCertCheck is false', async () => {
+      (axios.request as jest.Mock).mockResolvedValue(response);
 
       await httpClient.get(ctx, '/secure', { skipCertCheck: false });
 
-      expect(process.env.NODE_TLS_REJECT_UNAUTHORIZED).toBe(originalValue);
+      expect((axios.request as jest.Mock).mock.calls[0][0]).toEqual({
+        url: 'https://api.example.com/secure', method: 'GET', headers: {}
+      });
     });
   });
 
@@ -572,7 +561,7 @@ describe('httpClient', () => {
       (axios.request as jest.Mock).mockResolvedValue(answering(['sid=abc123; Path=/']));
 
       await httpClient.get(ctx, '/login');
-      await httpClient.get(ctx, '/test', { skipCertCheck: true, timeout: 500 });
+      await httpClient.get(ctx, '/test', { timeout: 500 });
 
       const [first, second] = (axios.request as jest.Mock).mock.calls.map(([request]) => request);
 

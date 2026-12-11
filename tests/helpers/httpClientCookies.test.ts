@@ -677,12 +677,11 @@ describe('what a method already passes keeps working', () => {
     ]);
   });
 
-  test('skipCertCheck does what it did, and certificates are checked again once the request is over', async () => {
+  test('skipCertCheck does not get in the way of the cookies', async () => {
     await httpClient.post(app(), answering('/login', { set: ['sid=abc123; Path=/'] }), { skipCertCheck: true });
     await httpClient.get(app(), '/whoami', { skipCertCheck: true });
 
     expect(cookieSentTo('/whoami')).toBe('sid=abc123');
-    expect(process.env.NODE_TLS_REJECT_UNAUTHORIZED).not.toBe('0');
   });
 
   test('headers from the env file go out beside the cookies', async () => {
