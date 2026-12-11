@@ -3,6 +3,7 @@ jest.mock('../../src/helpers/paths');
 
 import fs from 'fs';
 import * as paths from '../../src/helpers/paths';
+import * as httpServer from '../../src/helpers/httpServer';
 import * as mimicing from '../../src/helpers/mimicing';
 
 const step = (...applications: string[]) => ({
@@ -108,14 +109,76 @@ describe('mimicing.startStep', () => {
   });
 });
 
-describe('mimicing.stopStep', () => {
-  test('stops every mimicked application', async () => {
-    const calculator = { stop: jest.fn().mockResolvedValue(undefined) };
-    await mimicing.stopStep({ calculator }, { mimic: [{ application: 'calculator', port: 4000 }] });
-    expect(calculator.stop).toHaveBeenCalledWith({ application: 'calculator', port: 4000 });
+describe('mimicing.stopAll', () => {
+  const flow = { reporter: { mimicStart: jest.fn() } };
+  const entry = (application: string) => ({ application, port: 4000 });
+
+  afterEach(() => jest.useRealTimers());
+
+  test('stops what was started, with what it was started with, and only once', async () => {
+    const calculator = { start: jest.fn(), stop: jest.fn().mockResolvedValue(undefined) };
+    const mimicked = { mimic: [entry('calculator')] };
+
+    // A step that is tried again starts its mimics again
+    await mimicing.startStep({ calculator }, mimicked, flow);
+    await mimicing.startStep({ calculator }, mimicked, flow);
+    await mimicing.stopAll();
+    await mimicing.stopAll();
+
+    expect(calculator.stop).toHaveBeenCalledTimes(1);
+    expect(calculator.stop).toHaveBeenCalledWith({ flow, application: 'calculator', port: 4000 });
   });
 
-  test('a step with no mimic block stops nothing', async () => {
-    await expect(mimicing.stopStep({}, {})).resolves.toEqual([]);
+  test('closes the servers of a mimic that does not stop them itself', async () => {
+    let server: any;
+    const forgetful = {
+      start: async (config: any) => { server = await httpServer.start(config, 0, (req, res) => res.json({})); }
+    };
+
+    await mimicing.startStep({ forgetful }, { mimic: [{ application: 'forgetful' }] }, flow);
+    expect(server.listening).toBe(true);
+
+    await mimicing.stopAll();
+    expect(server.listening).toBe(false);
+  });
+
+  test('one that was still starting when another failed is closed too', async () => {
+    let server: any;
+    const slow = {
+      start: async (config: any) => {
+        await new Promise(resolve => setTimeout(resolve, 20));
+        server = await httpServer.start(config, 0, (req, res) => res.json({}));
+      }
+    };
+    const broken = { start: () => { throw new Error('nope'); } };
+
+    await expect(mimicing.startStep({ slow, broken }, { mimic: [entry('slow'), entry('broken')] }, flow))
+      .rejects.toThrow('nope');
+    await mimicing.stopAll();
+
+    expect(server.listening).toBe(false);
+  });
+
+  test('one that cannot stop is reported, and the others stop all the same', async () => {
+    const broken = { start: jest.fn(), stop: () => { throw new Error('nope'); } };
+    const calculator = { start: jest.fn(), stop: jest.fn() };
+
+    await mimicing.startStep({ broken, calculator }, { mimic: [entry('broken'), entry('calculator')] }, flow);
+    await expect(mimicing.stopAll()).resolves.toBeUndefined();
+
+    expect(calculator.stop).toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('"broken"'), expect.any(Error));
+  });
+
+  test('one that never finishes stopping does not hold the run', async () => {
+    jest.useFakeTimers();
+    const stuck = { start: jest.fn(), stop: () => new Promise(() => {}) };
+
+    await mimicing.startStep({ stuck }, { mimic: [entry('stuck')] }, flow);
+    const stopped = mimicing.stopAll();
+    await jest.advanceTimersByTimeAsync(5000);
+    await stopped;
+
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('"stuck"'), expect.any(Error));
   });
 });

@@ -186,6 +186,12 @@ export interface MimicConfig {
   application: string;
   url?: string;
   port?: number;
+  /**
+   * The address `httpServer.start` listens on. 127.0.0.1 unless it is given:
+   * a system under test running in a container or on another machine needs a
+   * wider one, such as 0.0.0.0, which anybody on the network can reach too.
+   */
+  host?: string;
   conditions?: Record<string, any>;
   flow: Flow;
   [key: string]: any;
