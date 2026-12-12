@@ -60,13 +60,20 @@ const connect = (flow, details) => {
     }
 
     const client = mqtt.connect(connectionOpts);
+    let connected = false;
 
     client.on('connect', () => {
+      connected = true;
       resolve(client);
     });
 
     client.on('error', (err) => {
       console.log(`Error connecting to MQTT broker: ${err}`);
+
+      // Left alone it would try again every second, for as long as the process
+      // lives: the flow fails here, so nobody ever gets the client `stop` would
+      // close. One that did connect is in the run's hands, and may come back.
+      if (!connected) { client.end(true); }
       reject(err);
     });
 

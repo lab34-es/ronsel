@@ -104,6 +104,22 @@ describe('mqtt.start', () => {
     expect(console.log).toHaveBeenCalledWith(expect.stringContaining('Error connecting'));
   });
 
+  test('a client that could not connect is closed, rather than left retrying after the run', async () => {
+    (mqtt.connect as jest.Mock).mockImplementationOnce((opts) =>
+      makeClient(opts, undefined, new Error('refused')));
+
+    await expect(latentMqtt.start({}, { client: 'c8', connection: { host: 'b' } })).rejects.toThrow('refused');
+    expect(lastClient().end).toHaveBeenCalledWith(true);
+  });
+
+  test('an error once connected leaves the client to reconnect by itself', async () => {
+    await latentMqtt.start({}, { client: 'c9', connection: { host: 'b' } });
+    lastClient().emit('error', new Error('connection reset'));
+
+    expect(lastClient().end).not.toHaveBeenCalled();
+    latentMqtt.stop('c9');
+  });
+
   test('starting the same client id again reuses the instance', async () => {
     await latentMqtt.start({}, { client: 'shared', connection: { host: 'b' } });
     (mqtt.connect as jest.Mock).mockClear();
