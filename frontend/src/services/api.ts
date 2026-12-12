@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { authorizationHeaders } from './auth';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || '';
 
@@ -8,6 +9,7 @@ const api = axios.create({
   timeout: 30000,
   headers: {
     'Content-Type': 'application/json',
+    ...authorizationHeaders,
   },
 });
 

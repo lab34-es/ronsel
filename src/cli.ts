@@ -35,8 +35,8 @@ import * as applications from './helpers/applications';
  *   --port         Port to start looking from for the UI (default 3001, or
  *                  PORT). Busy, the next free one is used
  *   --host         Address to listen on (default 127.0.0.1, or HOST). On its
- *                  own it means every interface, which exposes an API that
- *                  has no authentication
+ *                  own it means every interface; network access requires the
+ *                  generated token in the printed URL
  *   --no-open      Do not open the browser on the UI
  *   --no-install   With `start`, write the files but do not run npm install
  *   --install-browsers
@@ -159,10 +159,10 @@ Options:
                   3001 by default (or PORT), and if that one is taken the next
                   free port is used. Whichever it ends up on is printed
   --host          The address the UI listens on. 127.0.0.1 by default (or
-                  HOST), so only this machine can reach it -- this API has no
-                  authentication and serves the values of the context's env
-                  files. On its own, --host listens on every interface; given
-                  an address, on that one. Either way it says so at start
+                  HOST), so only this machine can reach it. On its own,
+                  --host listens on every interface; given an address, on that
+                  one. Network access requires the generated token in the
+                  printed URL; anyone with it can control this context
   --no-open       Do not open the browser. It is not opened anyway when
                   nobody is watching the terminal, or when CI is set
   --ipc           Report the run to the program that started this process,
