@@ -18,11 +18,26 @@ import * as net from './net';
  * @param {string[]} [origins] - The allowed origins; the defaults when omitted
  * @returns {Server} The socket.io server
  */
-const io = (server, origins: string[] = net.allowedOrigins()) => new Server(server, {
-  cors: {
-    origin: origins,
-    methods: ['GET', 'POST']
-  }
-});
+const io = (server, origins: string[] = net.allowedOrigins()) => {
+  const sockets = new Server(server, {
+    cors: {
+      origin: origins,
+      methods: ['GET', 'POST']
+    }
+  });
+
+  // CORS does not gate WebSockets. Engine middleware also runs on upgrades
+  // of existing polling sessions, which skip the initial allowRequest hook.
+  sockets.engine.use((request, _response, next) => {
+    const { origin } = request.headers;
+    // Same-origin polling and non-browser clients may omit Origin.
+    if (origin !== undefined && !origins.includes(origin)) {
+      return next(new Error('Origin not allowed'));
+    }
+    next();
+  });
+
+  return sockets;
+};
 
 export { io };
