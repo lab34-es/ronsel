@@ -1,4 +1,12 @@
 /**
+ * Dependencies published as ES modules only. Node loads them with a plain
+ * `require()` from the version this package asks for, so nothing has to be
+ * done about them at run time; jest's own module system does not, unless Node
+ * is given an experimental flag, so here they are turned into CommonJS first.
+ */
+const esmOnly = ['@faker-js/faker', 'uuid'].join('|');
+
+/**
  * Jest configuration.
  *
  * Coverage gate: CI fails the build (and therefore the PR) when any metric
@@ -16,8 +24,14 @@ module.exports = {
   testEnvironment: 'node',
 
   transform: {
-    '^.+\\.ts$': ['ts-jest', { tsconfig: 'tsconfig.json' }]
+    '^.+\\.ts$': ['ts-jest', { tsconfig: 'tsconfig.json' }],
+    [`/node_modules/(${esmOnly})/.+\\.js$`]: ['ts-jest', {
+      diagnostics: false,
+      tsconfig: { allowJs: true, isolatedModules: true, module: 'CommonJS', target: 'ES2022' }
+    }]
   },
+
+  transformIgnorePatterns: [`/node_modules/(?!(${esmOnly})/)`],
 
   // An application imports the package that runs it. At run time that is
   // resolved by helpers/appLoader, which patches Node's resolver -- machinery

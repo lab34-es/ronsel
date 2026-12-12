@@ -47,6 +47,17 @@ let calculatorAdd: jest.Mock;
 /** The runner decorates the flow in place (execution, memory, per-step data). */
 const flowWith = (...steps: any[]): Record<string, any> => ({ steps });
 
+const readFile = fs.readFileSync;
+
+/**
+ * What reading a file of the context answers. Only of the context: jest reads
+ * its own files through this same `fs` -- the source maps it needs to print an
+ * error, once they are in its cache -- and faking those breaks the error too.
+ */
+const contextFilesRead = (answer: () => string) =>
+  jest.spyOn(fs, 'readFileSync').mockImplementation(((file: any, ...rest: any[]) =>
+    String(file).startsWith('/ctx/') ? answer() : (readFile as any)(file, ...rest)) as any);
+
 /** Run a flow through the CLI path, which awaits the processor. */
 const runCli = (flow: any, opts: any = {}) =>
   v1.run(flow, { environment: 'local', cli: true, reporter: { server: null }, ...opts });
@@ -74,7 +85,7 @@ beforeEach(() => {
 
   (paths.contextDir as jest.Mock).mockImplementation(async (parts: string[]) => `/ctx/${parts.join('/')}`);
   jest.spyOn(fs, 'existsSync').mockReturnValue(true);
-  jest.spyOn(fs, 'readFileSync').mockReturnValue('BASE_URL=http://x\n' as any);
+  contextFilesRead(() => 'BASE_URL=http://x\n');
 
   (mimicing.validate as jest.Mock).mockResolvedValue(true);
   (mimicing.load as jest.Mock).mockResolvedValue({});
@@ -300,7 +311,7 @@ describe('v1.run - environment validation', () => {
   });
 
   test('an unreadable env file fails the flow', async () => {
-    (fs.readFileSync as jest.Mock).mockImplementation(() => { throw new Error('EACCES'); });
+    contextFilesRead(() => { throw new Error('EACCES'); });
     const flow = flowWith({ application: 'calculator', method: 'add' });
 
     await runCli(flow);
@@ -616,6 +627,26 @@ describe('v1.run - mimic validation', () => {
     await runCli(flow);
 
     expect(flow.execution.status).toBe('passed');
+  });
+});
+
+describe('v1.run - mimics', () => {
+  test('are stopped once the flow has passed, before the next one can start', async () => {
+    let runningMeanwhile: boolean | undefined;
+    (mimicing.stopAll as jest.Mock).mockImplementation(async () => { runningMeanwhile = v1.isRunning(); });
+
+    await runCli(flowWith({ application: 'calculator', method: 'add' }));
+
+    expect(mimicing.stopAll).toHaveBeenCalledTimes(1);
+    expect(runningMeanwhile).toBe(true);
+  });
+
+  test('are stopped when the flow failed, too', async () => {
+    calculatorAdd.mockRejectedValue(new Error('boom'));
+
+    await runCli(flowWith({ application: 'calculator', method: 'add' }));
+
+    expect(mimicing.stopAll).toHaveBeenCalledTimes(1);
   });
 });
 
