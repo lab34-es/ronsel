@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.2.2](https://github.com/lab34-es/ronsel/compare/v3.2.1...v3.2.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* clear every npm audit advisory, and close MQTT listeners that could not connect ([#82](https://github.com/lab34-es/ronsel/issues/82)) ([3bd2823](https://github.com/lab34-es/ronsel/commit/3bd282372d491b56ea919ea139ea06f2b2433723))
+
 ## [3.2.1](https://github.com/lab34-es/ronsel/compare/v3.2.0...v3.2.1) (2026-12-11)
 
 
