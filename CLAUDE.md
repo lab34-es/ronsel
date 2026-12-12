@@ -284,9 +284,12 @@ socket origins from what it settled on, and `api.start` returns the URL so the
 CLI prints it -- one copyable line, always -- and opens the browser on it
 (`helpers/browser`, which shells out to `open`, `start` or `xdg-open`, and is
 injectable so tests launch nothing). It listens on `127.0.0.1`: this API has
-no authentication and serves the context's env values, so exposing it is
-`--host`'s job, and that prints a warning. Nothing of this reaches the bundle
--- `frontend/src/services/api.ts` and `socket.ts` use relative URLs, so the UI
+privileged source and environment routes, so exposing it is `--host`'s job.
+Non-loopback starts create an in-memory capability in `helpers/auth`; the
+printed URL carries it in a fragment that the UI retains in per-origin session
+storage, and the same verifier guards HTTP APIs before route dispatch and every
+Socket.IO engine request. Nothing of the port is baked into the bundle --
+`frontend/src/services/api.ts` and `socket.ts` use relative URLs, so the UI
 follows whatever port served it. Keep it that way.
 
 The one place a port is still fixed is the Vite dev proxy, and only for

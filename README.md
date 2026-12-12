@@ -196,16 +196,23 @@ freely.
 The default browser is opened on that URL, unless `--no-open` says otherwise,
 or `CI` is set, or nobody is watching the terminal.
 
-It listens on `127.0.0.1`, so only this machine can reach it. That is not only
-tidiness: **this API has no authentication of any kind**, and routes of it
-serve the values of the context's env files. `--host` opens it to the network
-on purpose — bare for every interface, or with an address for one of them —
-and says so at start. `HOST` does the same.
+It listens on `127.0.0.1`, so only this machine can reach it. `--host` opens it
+to the network on purpose — bare for every interface, or with an address for
+one of them — and says so at start. `HOST` does the same.
+
+A network listener generates a fresh 256-bit access token for that process and
+includes it in the fragment of the printed URL, which is not sent in the page
+request. The UI keeps it in that origin's browser-tab storage, removes it from
+the visible URL, and uses it for API and socket requests. Treat the printed URL
+as a credential: anyone who has it can edit application source, run flows and
+read the context's environment values. A direct API client sends the token as
+`Authorization: Bearer <token>`; privileged requests without it are rejected.
+Loopback keeps the existing token-free workflow.
 
 ```bash
 ronsel --port 4000        # 4000, or the next free one after it
 PORT=4000 ronsel          # the same thing
-ronsel --host             # every interface, with a warning
+ronsel --host             # every interface, with a token in the printed URL
 ronsel --host 192.168.1.20  # that one
 ronsel --no-open          # no browser
 ```

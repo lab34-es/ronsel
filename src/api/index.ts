@@ -9,6 +9,7 @@ const server = http.createServer(app);
 import defineRoutes from './routes';
 import * as ioHelper from '../helpers/io';
 import * as netHelper from '../helpers/net';
+import * as authHelper from '../helpers/auth';
 import * as bootstrap from '../helpers/bootstrap';
 
 // Built by `start`, once the address is known: the origins it allows are the
@@ -49,9 +50,10 @@ export const start = async (
     // addresses, and the UI it serves calls back from that same origin
     addresses: netHelper.isLoopback(host) ? [] : netHelper.localAddresses()
   });
+  const access = authHelper.accessControl(!netHelper.isLoopback(host));
 
   // Initialize Socket.IO with the server
-  socketIO = ioHelper.io(server, origins);
+  socketIO = ioHelper.io(server, origins, access.authorizeSocket);
   app.set('io', socketIO);
 
   // Seed bundled example applications and flows on first run
@@ -60,11 +62,10 @@ export const start = async (
   // Same-origin and curl-style requests carry no Origin header and pass;
   // cross-origin browser requests are only allowed from the tool's own UIs
   app.use(cors({ origin: origins }));
+  // Reject network clients before body parsing or any privileged route. The
+  // same verifier is installed on Socket.IO above.
+  app.use(access.middleware);
   app.use(express.json());
-
-  app.use((req, res, next) => {
-    next();
-  });
   
   // Define API routes first
   defineRoutes(app);
@@ -120,7 +121,7 @@ export const start = async (
     res.status(500).send('Something broke!');
   });
 
-  const url = netHelper.url({ host, port });
+  const url = access.url(netHelper.url({ host, port }));
 
   await new Promise<void>((resolve, reject) => {
     const failed = (error: Error) => reject(error);

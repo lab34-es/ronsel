@@ -251,8 +251,8 @@ describe('helpers/net — what gets printed', () => {
     const warning = address.exposureWarning('0.0.0.0');
 
     expect(warning).toContain('every network interface');
-    expect(warning).toContain('no authentication');
-    expect(warning).toContain('env files');
+    expect(warning).toContain('generated token');
+    expect(warning).toContain('environment values');
   });
 
   test('a named host is warned about by name', () => {

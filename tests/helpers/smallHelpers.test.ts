@@ -34,7 +34,7 @@ describe('helpers/io', () => {
   test('builds a socket.io server restricted to the origins it is given', () => {
     const http = require('http');
     const server = http.createServer();
-    const instance = io.io(server, ['http://127.0.0.1:3457']);
+    const instance = io.io(server, ['http://127.0.0.1:3457'], () => true);
 
     expect(instance).toBeDefined();
     expect(typeof instance.emit).toBe('function');
@@ -45,7 +45,7 @@ describe('helpers/io', () => {
   test('told no origins, only the tool\'s own defaults are allowed', () => {
     const http = require('http');
     const server = http.createServer();
-    const instance = io.io(server);
+    const instance = io.io(server, undefined, () => true);
 
     // The address the API settles on is what really fills this in: see
     // helpers/net.allowedOrigins, and tests/api/net.test.ts
