@@ -1,6 +1,6 @@
 {
   "name": "ronsel",
-  "version": "3.2.0",
+  "version": "3.2.2",
   "type": "commonjs",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
