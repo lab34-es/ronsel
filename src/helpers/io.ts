@@ -1,14 +1,14 @@
 import { Server } from 'socket.io';
+import type { IncomingMessage } from 'node:http';
 
 import * as net from './net';
 
 /**
  * Build the socket.io server, restricted to the tool's own origins.
  *
- * This is a local-only tool, but the socket streams flow executions
- * (requests, responses, environment-derived data), so only the tool's own
- * origins may connect -- not arbitrary websites doing drive-by requests
- * against localhost.
+ * The socket streams flow executions (requests, responses,
+ * environment-derived data), so only the tool's own origins and callers
+ * accepted by the shared access verifier may connect.
  *
  * Which origins those are is not knowable until the port has been chosen, so
  * they are passed in: see helpers/net.allowedOrigins, which the API calls
@@ -16,9 +16,14 @@ import * as net from './net';
  *
  * @param {import('node:http').Server} server - The HTTP server to attach to
  * @param {string[]} [origins] - The allowed origins; the defaults when omitted
+ * @param {Function} [authorize] - Whether an Engine.IO request is authenticated
  * @returns {Server} The socket.io server
  */
-const io = (server, origins: string[] = net.allowedOrigins()) => {
+const io = (
+  server,
+  origins: string[] = net.allowedOrigins(),
+  authorize: (request: IncomingMessage) => boolean = () => false
+) => {
   const sockets = new Server(server, {
     cors: {
       origin: origins,
@@ -33,6 +38,9 @@ const io = (server, origins: string[] = net.allowedOrigins()) => {
     // Same-origin polling and non-browser clients may omit Origin.
     if (origin !== undefined && !origins.includes(origin)) {
       return next(new Error('Origin not allowed'));
+    }
+    if (!authorize(request)) {
+      return next(new Error('Authentication required'));
     }
     next();
   });
