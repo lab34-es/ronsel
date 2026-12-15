@@ -35,8 +35,8 @@ function Preview({ variant }) {
   const half = (side) => {
     const dark = side === 'dark';
     return (
-      <div className={cn('flex h-full w-full', dark ? 'bg-zinc-900' : 'bg-zinc-50')}>
-        <div className={cn('h-full w-1/3 border-r', dark ? 'border-zinc-700 bg-zinc-800' : 'border-zinc-200 bg-white')}>
+      <div className={cn('flex h-full w-full', dark ? 'bg-[#101522]' : 'bg-white')}>
+        <div className={cn('h-full w-1/3 border-r', dark ? 'border-[#293149] bg-[#141b2c]' : 'border-[#e0e4ef] bg-[#f6f7fb]')}>
           <div className="space-y-1 p-1.5">
             <div className={cn('h-1.5 w-4/5 rounded-full', dark ? 'bg-zinc-600' : 'bg-zinc-300')} />
             <div className={cn('h-1.5 w-3/5 rounded-full', dark ? 'bg-zinc-700' : 'bg-zinc-200')} />
@@ -44,7 +44,7 @@ function Preview({ variant }) {
           </div>
         </div>
         <div className="flex-1 space-y-1 p-1.5">
-          <div className={cn('h-2 w-1/2 rounded-full', dark ? 'bg-zinc-500' : 'bg-zinc-400')} />
+          <div className={cn('h-2 w-1/2 rounded-full', dark ? 'bg-white0' : 'bg-zinc-400')} />
           <div className={cn('h-1.5 w-full rounded-full', dark ? 'bg-zinc-700' : 'bg-zinc-200')} />
           <div className={cn('h-1.5 w-4/5 rounded-full', dark ? 'bg-zinc-700' : 'bg-zinc-200')} />
         </div>
@@ -124,7 +124,7 @@ export function UiSettings() {
                       <div className="text-sm font-medium">{option.label}</div>
                       <div className="text-muted-foreground text-xs">{option.description}</div>
                     </div>
-                    {selected && <Check className="text-primary size-4 shrink-0" />}
+                    {selected && <Check className="text-accent-foreground size-4 shrink-0" />}
                   </div>
                 </button>
               );

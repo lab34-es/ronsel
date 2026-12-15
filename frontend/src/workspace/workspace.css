@@ -1,7 +1,7 @@
 /* Dockview wearing the app's clothes. Every color points at the same tokens
    the rest of the UI reads, so the tabs follow the light/dark theme for free:
    the tokens themselves flip under `.dark`. Structure (sizes, radii, timing)
-   is copied from the stock themes and trimmed to the app's 12px chrome. */
+   is copied from the stock themes and trimmed to the app's 13px chrome. */
 .dockview-theme-flows {
   /* ------------------------------ structure ----------------------------- */
   --dv-tabs-and-actions-container-font-size: 12px;
@@ -45,14 +45,14 @@
   --dv-context-menu-background-color: var(--popover);
   --dv-context-menu-color: var(--popover-foreground);
 
-  /* Drag and drop speaks brass, the app's accent for strokes and rings. */
+  /* Drag and drop uses violet, the app's accent for strokes and rings. */
   --dv-sash-color: transparent;
-  --dv-active-sash-color: var(--brass);
-  --dv-drag-over-background-color: color-mix(in srgb, var(--brass) 15%, transparent);
-  --dv-drag-over-border-color: var(--brass);
-  --dv-edge-dock-indicator-color: color-mix(in srgb, var(--brass) 80%, transparent);
-  --dv-dnd-compass-color: var(--brass);
-  --dv-smart-guides-color: var(--brass);
+  --dv-active-sash-color: var(--ring);
+  --dv-drag-over-background-color: color-mix(in srgb, var(--ring) 15%, transparent);
+  --dv-drag-over-border-color: var(--ring);
+  --dv-edge-dock-indicator-color: color-mix(in srgb, var(--ring) 80%, transparent);
+  --dv-dnd-compass-color: var(--ring);
+  --dv-smart-guides-color: var(--ring);
 
   --dv-floating-box-shadow: 0 8px 32px rgba(0, 0, 0, 0.18), 0 2px 8px rgba(0, 0, 0, 0.12);
   --dv-floating-border: 1px solid var(--border);
@@ -64,10 +64,21 @@
 }
 
 /* The active tab reads as part of the page below it, VS Code style: page
-   background, full foreground, and a brass line along its top edge. */
+   background, full foreground, and a violet line along its top edge. */
 .dockview-theme-flows .dv-tab {
   border-top: 1.5px solid transparent;
 }
 .dockview-theme-flows .dv-tab.dv-active-tab {
-  border-top-color: var(--brass);
+  border-top-color: var(--ring);
+}
+
+.dockview-theme-flows .dv-tab.dv-active-tab {
+  color: var(--accent-foreground);
+  font-weight: 600;
+}
+.dockview-theme-flows .dv-default-tab .dv-default-tab-content {
+  max-width: 17rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

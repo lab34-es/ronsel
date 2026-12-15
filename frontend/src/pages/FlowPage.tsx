@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import Editor from '@monaco-editor/react';
-import { AlertCircle, Check, CloudOff, FileText, Loader2, Play, Wand2, XCircle, CheckCircle2 } from 'lucide-react';
+import { AlertCircle, Check, CloudOff, FileText, Loader2, Play, Sparkles, CodeXml, XCircle, CheckCircle2 } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -10,9 +10,9 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import AiEditDialog from '@/components/flow/AiEditDialog';
 import BlockEditor from '@/components/flow/BlockEditor';
+import Notebook from '@/components/flow/Notebook';
 import FlowProperties from '@/components/flow/FlowProperties';
-import XrayChip from '@/components/flow/XrayChip';
-import { environmentApi, flowsApi, jiraApi } from '@/services/api';
+import { environmentApi, flowsApi } from '@/services/api';
 import { useAppState } from '@/context/AppStateContext';
 import { useExecutions } from '@/context/ExecutionContext';
 import { useTheme } from '@/context/ThemeContext';
@@ -59,12 +59,6 @@ export function FlowPage() {
   // What this flow needs to run on the selected environment: null until the
   // check has answered
   const [readiness, setReadiness] = useState<any>(null);
-  // configured: null while unknown (loading / unreachable), then a boolean
-  const [xray, setXray] = useState<{
-    configured: boolean | null;
-    jiraBaseUrl: string;
-    tests: Record<string, any>;
-  }>({ configured: null, jiraBaseUrl: '', tests: {} });
 
   // What is on disk, as far as this page knows. The state drives the
   // indicator; the ref is what the write queue reads, whenever it gets to run.
@@ -204,10 +198,9 @@ export function FlowPage() {
           errors: parsed.data.errors,
           title: parsed.data.title || current.title,
           description: parsed.data.description,
-          // The property list and the Xray chip read the frontmatter, so
-          // they have to come from the same re-parse as the steps
+          // The property list reads the frontmatter, so it has to come from
+          // the same re-parse as the steps
           properties: parsed.data.properties,
-          xray: parsed.data.xray,
         } : current));
       } catch (ex) {
         setSaveError(ex.response?.data?.error || ex.message);
@@ -317,7 +310,6 @@ export function FlowPage() {
         title: parsed.data.title || current.title,
         description: parsed.data.description,
         properties: parsed.data.properties,
-        xray: parsed.data.xray,
       }));
       if (parsed.data.errors?.length) {
         setTab('document');
@@ -368,55 +360,6 @@ export function FlowPage() {
       setSavingProperties(false);
     }
   };
-
-  /**
-   * The Xray tests this document mentions: the flow's own one
-   * (frontmatter "xray.testKey") plus the "testKey" of each step.
-   */
-  const testKeys = useMemo(() => {
-    const keys: any[] = [];
-    if (flowData?.xray?.testKey) { keys.push(flowData.xray.testKey); }
-    (flowData?.steps || []).forEach((step) => {
-      if (step?.testKey) { keys.push(step.testKey); }
-    });
-    return [...new Set(keys.map((key) => String(key).trim()).filter(Boolean))];
-  }, [flowData]);
-
-  const testKeysParam = testKeys.join(',');
-
-  // Xray data is fetched after the document is rendered, and never blocks
-  // it: when the integration is off, or Jira is unreachable, the flow reads
-  // exactly as it did before.
-  useEffect(() => {
-    const keys = testKeysParam ? testKeysParam.split(',') : [];
-
-    if (!keys.length) {
-      setXray({ configured: null, jiraBaseUrl: '', tests: {} });
-      return undefined;
-    }
-
-    let cancelled = false;
-
-    jiraApi.getTests(keys)
-      .then((response) => {
-        if (cancelled) { return; }
-        setXray({
-          configured: Boolean(response.data.configured),
-          jiraBaseUrl: response.data.jiraBaseUrl || '',
-          tests: response.data.tests || {},
-        });
-      })
-      .catch(() => {
-        if (!cancelled) { setXray({ configured: null, jiraBaseUrl: '', tests: {} }); }
-      });
-
-    return () => { cancelled = true; };
-  }, [testKeysParam]);
-
-  const xrayTestFor = useCallback(
-    (key) => (key ? xray.tests[String(key).trim().toUpperCase()] : undefined),
-    [xray]
-  );
 
   const runStatusMeta = run ? RUN_STATUS_META[run.status] : null;
 
@@ -470,7 +413,7 @@ export function FlowPage() {
 
   /**
    * Everything a step cell shows besides its own YAML: what the parser made
-   * of it, what the run did with it, and what Jira knows about it.
+   * of it and what the run did with it.
    *
    * @param {number} stepIndex - Position of the step in the document
    */
@@ -486,11 +429,9 @@ export function FlowPage() {
       inputRequest: stepId ? run?.inputs?.[stepId] : null,
       // What a browser step photographed or filmed lives in the test run
       runId: run?.execution?.run,
-      xrayTest: xrayTestFor(step?.testKey),
-      jiraBaseUrl: xray.jiraBaseUrl,
       error: stepErrors.get(stepIndex),
     };
-  }, [flowData, run, stepErrors, xray.jiraBaseUrl, xrayTestFor]);
+  }, [flowData, run, stepErrors]);
 
   if (!flowPath) {
     return (
@@ -528,7 +469,7 @@ export function FlowPage() {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col">
+    <div className="flow-page flex h-full min-h-0 flex-1 flex-col">
       <AiEditDialog
         open={aiOpen}
         onOpenChange={setAiOpen}
@@ -537,20 +478,18 @@ export function FlowPage() {
       />
 
       {/* Toolbar */}
-      <div className="bg-background/95 sticky top-0 z-10 border-b px-6 py-3 backdrop-blur">
-        <div className="mx-auto flex w-full max-w-4xl flex-wrap items-center gap-3">
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <h1 className="truncate text-lg font-bold tracking-tight">{flowData.title}</h1>
-              {runStatusMeta && (
-                <Badge variant={runStatusMeta.variant} className="gap-1">
-                  <runStatusMeta.Icon className={runStatusMeta.iconClass ? `size-3 ${runStatusMeta.iconClass}` : 'size-3'} />
-                  {runStatusMeta.label}
-                </Badge>
-              )}
-            </div>
-            {flowData.relativePath && (
-              <p className="text-muted-foreground truncate font-mono text-xs">{flowData.relativePath}</p>
+      <div className="flow-toolbar">
+        <div className="flow-actions">
+          <div className="flow-path">
+            <FileText className="size-4 shrink-0" />
+            <span className="truncate" dir="rtl" title={flowData.relativePath || flowData.title}>
+              <bdi dir="ltr">{flowData.relativePath || flowData.title}</bdi>
+            </span>
+            {runStatusMeta && (
+              <Badge variant={runStatusMeta.variant} className="gap-1">
+                <runStatusMeta.Icon className={runStatusMeta.iconClass} />
+                {runStatusMeta.label}
+              </Badge>
             )}
           </div>
 
@@ -573,8 +512,8 @@ export function FlowPage() {
 
           <Tabs value={tab} onValueChange={setTab}>
             <TabsList>
-              <TabsTrigger value="document">Document</TabsTrigger>
-              <TabsTrigger value="source">Source</TabsTrigger>
+              <TabsTrigger value="document"><FileText /> Document</TabsTrigger>
+              <TabsTrigger value="source"><CodeXml /> Source</TabsTrigger>
             </TabsList>
           </Tabs>
 
@@ -586,7 +525,7 @@ export function FlowPage() {
             title="Edit this flow with AI"
             aria-label="Edit this flow with AI"
           >
-            <Wand2 />
+            <Sparkles className="text-accent-foreground" />
           </Button>
 
           <Button
@@ -600,7 +539,7 @@ export function FlowPage() {
                   : `Run on “${environment}”`
             }
           >
-            <Play /> Run{environment ? ` · ${environment}` : ''}
+            <Play className="size-3.5 fill-current" /> Run<span className="run-environment">{environment && ` · ${environment}`}</span>
           </Button>
         </div>
       </div>
@@ -618,6 +557,8 @@ export function FlowPage() {
               minimap: { enabled: false },
               fontFamily: MONACO_FONT_FAMILY,
               fontSize: 13,
+              lineHeight: 21,
+              padding: { top: 16 },
               wordWrap: 'on',
               scrollBeyondLastLine: false,
               automaticLayout: true,
@@ -625,130 +566,106 @@ export function FlowPage() {
           />
         </div>
       ) : (
-        <div className="min-h-0 flex-1 overflow-auto">
-          <div className="mx-auto w-full max-w-4xl space-y-1 px-6 py-6">
-            {/* The frontmatter, as a property list. "title" and
-                "description" are ordinary properties, but they read as the
-                document's heading, so they are rendered above the list */}
-            <FlowProperties
-              properties={flowData.properties}
-              fallbackTitle={flowData.title}
-              saving={savingProperties}
-              onChange={handlePropertiesChange}
-            />
-
-            {/* The Xray Test this flow maps to (frontmatter "xray.testKey"):
-                a live chip when Jira answered, a gray notice otherwise */}
-            {flowData.xray?.testKey && (
-              <div className="mb-4">
-                {xrayTestFor(flowData.xray.testKey) ? (
-                  <XrayChip
-                    testKey={flowData.xray.testKey}
-                    test={xrayTestFor(flowData.xray.testKey)}
-                    jiraBaseUrl={xray.jiraBaseUrl}
-                  />
+        <Notebook key={flowPath} flow={flowData} run={run}>
+          {/* Problems */}
+          {saveError && (
+            <Alert variant="destructive" className="mb-4">
+              <AlertCircle />
+              <AlertTitle>Something went wrong</AlertTitle>
+              <AlertDescription>{saveError}</AlertDescription>
+            </Alert>
+          )}
+          {run?.startError && (
+            <Alert variant="destructive" className="mb-4">
+              <AlertCircle />
+              <AlertTitle>The flow could not start</AlertTitle>
+              <AlertDescription>{run.startError}</AlertDescription>
+            </Alert>
+          )}
+          {run?.execution?.error && (
+            <Alert variant="destructive" className="mb-4">
+              <AlertCircle />
+              <AlertTitle>{run.execution.error.name || 'Execution error'}</AlertTitle>
+              <AlertDescription>
+                <p>{run.execution.error.message}</p>
+                {/* The step cell carries the full picture (causes, stack);
+                    here only what the message does not already say */}
+                {(run.execution.error.causes || []).map((cause, index) => (
+                  <p key={index} className="font-mono text-xs">
+                    {cause.name}: {cause.message}
+                  </p>
+                ))}
+              </AlertDescription>
+            </Alert>
+          )}
+          {readiness && !readiness.ready && (
+            <Alert className="mb-4">
+              <AlertCircle />
+              <AlertTitle>
+                This flow is not ready to run on &ldquo;{readiness.environment}&rdquo;
+              </AlertTitle>
+              <AlertDescription>
+                {readiness.known ? (
+                  <>
+                    <p>
+                      Every application a flow uses needs its env file for the environment.
+                      These do not have one yet:
+                    </p>
+                    {readiness.missing.map((item) => (
+                      <p key={item.application} className="font-mono text-xs">
+                        {item.file}
+                        {item.hasTemplate ? ' — a .env.example template is committed next to it' : ''}
+                      </p>
+                    ))}
+                    <p>
+                      Create them from the Environment variables card on the home page, or
+                      import a teammate's export under Environment variables › Import.
+                    </p>
+                  </>
                 ) : (
-                  <p className="text-muted-foreground text-xs">
-                    <span className="font-mono">{flowData.xray.testKey}</span>
-                    {' — '}
-                    {xray.configured === false
-                      ? 'the Jira / Xray integration is not configured. Set it up in Settings › Xray to see this test.'
-                      : 'no details from Jira yet.'}
+                  <p>
+                    No application declares that environment. Pick another one in the sidebar,
+                    or write its env file from the Source view of an application that needs it —
+                    importing a teammate's export creates the files the document names too.
                   </p>
                 )}
-              </div>
-            )}
+              </AlertDescription>
+            </Alert>
+          )}
+          {parseErrors.length > 0 && (
+            <Alert variant="destructive" className="mb-4">
+              <AlertCircle />
+              <AlertTitle>This flow has {parseErrors.length} problem{parseErrors.length > 1 ? 's' : ''}</AlertTitle>
+              <AlertDescription>
+                {parseErrors.map((error, index) => (
+                  <p key={index} className="font-mono text-xs">
+                    {typeof error.stepIndex === 'number' ? `step ${error.stepIndex + 1}: ` : ''}{error.message}
+                  </p>
+                ))}
+              </AlertDescription>
+            </Alert>
+          )}
 
-            {/* Problems */}
-            {saveError && (
-              <Alert variant="destructive" className="mb-4">
-                <AlertCircle />
-                <AlertTitle>Something went wrong</AlertTitle>
-                <AlertDescription>{saveError}</AlertDescription>
-              </Alert>
+          {/* The notebook, written in place: rendered Markdown you can type
+              into, with the step cells and their execution output */}
+          <BlockEditor
+            key={flowPath}
+            value={draft}
+            title={flowData.properties?.title}
+            renderProperties={(titleInBody) => (
+              <FlowProperties
+                properties={flowData.properties}
+                fallbackTitle={flowData.title}
+                titleInBody={titleInBody}
+                saving={savingProperties}
+                onChange={handlePropertiesChange}
+              />
             )}
-            {run?.startError && (
-              <Alert variant="destructive" className="mb-4">
-                <AlertCircle />
-                <AlertTitle>The flow could not start</AlertTitle>
-                <AlertDescription>{run.startError}</AlertDescription>
-              </Alert>
-            )}
-            {run?.execution?.error && (
-              <Alert variant="destructive" className="mb-4">
-                <AlertCircle />
-                <AlertTitle>{run.execution.error.name || 'Execution error'}</AlertTitle>
-                <AlertDescription>
-                  <p>{run.execution.error.message}</p>
-                  {/* The step cell carries the full picture (causes, stack);
-                      here only what the message does not already say */}
-                  {(run.execution.error.causes || []).map((cause, index) => (
-                    <p key={index} className="font-mono text-xs">
-                      {cause.name}: {cause.message}
-                    </p>
-                  ))}
-                </AlertDescription>
-              </Alert>
-            )}
-            {readiness && !readiness.ready && (
-              <Alert className="mb-4">
-                <AlertCircle />
-                <AlertTitle>
-                  This flow is not ready to run on &ldquo;{readiness.environment}&rdquo;
-                </AlertTitle>
-                <AlertDescription>
-                  {readiness.known ? (
-                    <>
-                      <p>
-                        Every application a flow uses needs its env file for the environment.
-                        These do not have one yet:
-                      </p>
-                      {readiness.missing.map((item) => (
-                        <p key={item.application} className="font-mono text-xs">
-                          {item.file}
-                          {item.hasTemplate ? ' — a .env.example template is committed next to it' : ''}
-                        </p>
-                      ))}
-                      <p>
-                        Create them from the Environment variables card on the home page, or
-                        import a teammate's export under Environment variables › Import.
-                      </p>
-                    </>
-                  ) : (
-                    <p>
-                      No application declares that environment. Pick another one in the sidebar,
-                      or write its env file from the Source view of an application that needs it —
-                      importing a teammate's export creates the files the document names too.
-                    </p>
-                  )}
-                </AlertDescription>
-              </Alert>
-            )}
-            {parseErrors.length > 0 && (
-              <Alert variant="destructive" className="mb-4">
-                <AlertCircle />
-                <AlertTitle>This flow has {parseErrors.length} problem{parseErrors.length > 1 ? 's' : ''}</AlertTitle>
-                <AlertDescription>
-                  {parseErrors.map((error, index) => (
-                    <p key={index} className="font-mono text-xs">
-                      {typeof error.stepIndex === 'number' ? `step ${error.stepIndex + 1}: ` : ''}{error.message}
-                    </p>
-                  ))}
-                </AlertDescription>
-              </Alert>
-            )}
-
-            {/* The notebook, written in place: rendered Markdown you can type
-                into, with the step cells and their execution output */}
-            <BlockEditor
-              key={flowPath}
-              value={draft}
-              onChange={applyEdit}
-              resolveStep={resolveStep}
-              onAnswerInput={answerInput}
-            />
-          </div>
-        </div>
+            onChange={applyEdit}
+            resolveStep={resolveStep}
+            onAnswerInput={answerInput}
+          />
+        </Notebook>
       )}
     </div>
   );

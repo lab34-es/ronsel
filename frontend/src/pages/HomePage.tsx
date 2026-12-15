@@ -1,7 +1,8 @@
 import React, { useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { AppWindow, ArrowRight, BookOpen, FileText, Play, Workflow } from 'lucide-react';
+import { AppWindow, ArrowRight, BookOpen, FileText, Play } from 'lucide-react';
 
+import Brand from '@/components/shared/Brand';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import EnvironmentVariablesCard from '@/components/home/EnvironmentVariablesCard';
@@ -34,18 +35,10 @@ export function HomePage() {
   return (
     <div className="mx-auto w-full max-w-4xl space-y-8 p-6">
       <div className="space-y-2 pt-6">
-        {/* The tool's mark over its name: ink panel, bone stroke, brand
-            radius. */}
-        <div className="bg-primary text-primary-foreground flex size-12 items-center justify-center rounded-md">
-          <Workflow className="size-6" />
-        </div>
-        <h1 className="font-mono text-3xl tracking-[-0.04em]">
-          <span className="font-medium">ronsel</span>
-        </h1>
-        <p className="text-muted-foreground max-w-2xl text-sm">
-          Flows are <strong>Markdown documents</strong>: write anything — prose, headings, lists —
-          and turn any part into an executable step with a <code className="bg-muted rounded px-1.5 py-0.5 font-mono text-xs">```step</code> code
-          block. Run a flow and the execution details of each step appear below its block, like a notebook.
+        <h1 className="mb-4"><Brand /></h1>
+        <p className="text-muted-foreground max-w-2xl text-sm leading-relaxed">
+          Write a test in Markdown. Use a <code className="bg-muted rounded px-1.5 py-0.5 font-mono text-xs">step</code> block
+          for each action. Run the flow to see the results below each step.
         </p>
       </div>
 
@@ -65,7 +58,7 @@ export function HomePage() {
             {firstFlow ? (
               <Link
                 to={flowUrl(firstFlow)}
-                className="text-brass-text inline-flex items-center gap-1 text-sm underline-offset-4 hover:underline"
+                className="text-accent-foreground inline-flex items-center gap-1 text-sm underline-offset-4 hover:underline"
               >
                 <Play className="size-3.5" /> Open “{firstFlow.title || firstFlow.name}” <ArrowRight className="size-3.5" />
               </Link>
@@ -90,7 +83,7 @@ export function HomePage() {
             {applications[0] ? (
               <Link
                 to={`/applications/${applications[0].slug}`}
-                className="text-brass-text inline-flex items-center gap-1 text-sm underline-offset-4 hover:underline"
+                className="text-accent-foreground inline-flex items-center gap-1 text-sm underline-offset-4 hover:underline"
               >
                 <BookOpen className="size-3.5" /> Browse “{applications[0].name}” <ArrowRight className="size-3.5" />
               </Link>

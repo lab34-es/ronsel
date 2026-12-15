@@ -66,10 +66,10 @@ beforeAll(() => {
     title: 'Cart',
     owner: 'ana',
     priority: 5,
-    xray: {
-      testKey: 'BOP-1769',
+    audit: {
+      signedOffBy: 'carla',
       status: 'Done',
-      folder: '/ST/TLOC - 148'
+      area: 'Checkout'
     }
   }, 1);
 });
@@ -96,7 +96,7 @@ describe('bases.defaultDisplayName', () => {
   });
 
   it('reads a nested property as its whole path', () => {
-    expect(bases.defaultDisplayName('note.xray.testKey')).toBe('Xray Test Key');
+    expect(bases.defaultDisplayName('note.audit.signedOffBy')).toBe('Audit Signed Off By');
   });
 });
 
@@ -333,26 +333,26 @@ describe('bases.query', () => {
     const result = await bases.query({ folder: 'checkout' });
 
     expect(result.availableProperties).toEqual(expect.arrayContaining([
-      'note.xray', 'note.xray.testKey', 'note.xray.status', 'note.xray.folder'
+      'note.audit', 'note.audit.signedOffBy', 'note.audit.status', 'note.audit.area'
     ]));
 
     const cart = result.rows[0];
-    expect(cart.values['note.xray.testKey']).toBe('BOP-1769');
-    expect(cart.values['note.xray.status']).toBe('Done');
-    expect(cart.values['note.xray']).toEqual({
-      testKey: 'BOP-1769',
+    expect(cart.values['note.audit.signedOffBy']).toBe('carla');
+    expect(cart.values['note.audit.status']).toBe('Done');
+    expect(cart.values['note.audit']).toEqual({
+      signedOffBy: 'carla',
       status: 'Done',
-      folder: '/ST/TLOC - 148'
+      area: 'Checkout'
     });
   });
 
   it('reads a nested property that is not there as empty', async () => {
     const result = await bases.query({
       folder: 'payments',
-      document: { views: [{ type: 'table', name: 'All', order: ['note.xray.testKey'] }] }
+      document: { views: [{ type: 'table', name: 'All', order: ['note.audit.signedOffBy'] }] }
     });
 
-    expect(result.rows.every(row => row.values['note.xray.testKey'] === null)).toBe(true);
+    expect(result.rows.every(row => row.values['note.audit.signedOffBy'] === null)).toBe(true);
   });
 
   it('shows only the top-level properties when the view has no order', async () => {
@@ -360,8 +360,8 @@ describe('bases.query', () => {
       folder: 'checkout',
       document: { views: [{ type: 'table', name: 'Everything' }] }
     });
-    expect(result.columns.map(column => column.id)).toContain('note.xray');
-    expect(result.columns.map(column => column.id)).not.toContain('note.xray.testKey');
+    expect(result.columns.map(column => column.id)).toContain('note.audit');
+    expect(result.columns.map(column => column.id)).not.toContain('note.audit.signedOffBy');
   });
 
   it('filters on a nested property', async () => {
@@ -370,10 +370,10 @@ describe('bases.query', () => {
       document: {
         views: [{
           type: 'table',
-          name: 'Xrayed',
+          name: 'Audited',
           filters: {
             conjunction: 'and',
-            conditions: [{ property: 'xray.status', operator: 'is', value: 'Done' }]
+            conditions: [{ property: 'audit.status', operator: 'is', value: 'Done' }]
           }
         }]
       }

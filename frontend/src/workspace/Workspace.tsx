@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { DockviewReact } from 'dockview-react';
 import type { DockviewReadyEvent, DockviewTheme } from 'dockview-react';
-import { Workflow } from 'lucide-react';
+import Brand from '@/components/shared/Brand';
 
 import 'dockview-react/dist/styles/dockview.css';
 import '@/workspace/workspace.css';
@@ -25,9 +25,7 @@ function Watermark() {
 
   return (
     <div className="text-muted-foreground flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-sm">
-      <div className="bg-muted text-muted-foreground flex size-12 items-center justify-center rounded-md">
-        <Workflow className="size-6" />
-      </div>
+      <Brand />
       <p>Open a flow, a folder or an application from the sidebar — everything opens as a tab.</p>
       <Button variant="outline" size="sm" onClick={() => openTab('/')}>
         Open home

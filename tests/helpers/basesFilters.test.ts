@@ -296,11 +296,11 @@ describe('filters.catalog', () => {
 });
 
 describe('filters.readColumn', () => {
-  const scope = scopeOf({ owner: 'ana', xray: { status: 'Done' } });
+  const scope = scopeOf({ owner: 'ana', audit: { status: 'Done' } });
 
   it('reads each namespace', () => {
     expect(filters.readColumn('note.owner', scope).value).toBe('ana');
-    expect(filters.readColumn('note.xray.status', scope).value).toBe('Done');
+    expect(filters.readColumn('note.audit.status', scope).value).toBe('Done');
     expect(filters.readColumn('file.folder', scope).value).toBe('payments');
     expect(filters.readColumn('flow.steps', scope).value).toBe(3);
     expect(filters.readColumn('formula.nope', scope).value).toBeNull();

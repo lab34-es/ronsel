@@ -29,21 +29,12 @@ jest.mock('../../src/helpers/applications', () => ({
   loadAll: jest.fn(async () => {})
 }));
 jest.mock('../../src/helpers/bases', () => ({ query: jest.fn() }));
-
-// A finished run hands its report to the integrations: none of them may
-// reach the network from a test
-jest.mock('../../src/helpers/sharepoint', () => ({
-  loadSettings: jest.fn(async () => ({})),
-  shouldUpload: jest.fn(() => false),
-  uploadReport: jest.fn(async () => null)
-}));
 jest.mock('../../src/helpers/runner/v1', () => ({ run: jest.fn(), isRunning: jest.fn(() => false) }));
 
 import * as testRuns from '../../src/helpers/testRuns';
 import * as markdownFlows from '../../src/helpers/markdownFlows';
 import * as bases from '../../src/helpers/bases';
 import * as runner from '../../src/helpers/runner/v1';
-import * as sharepoint from '../../src/helpers/sharepoint';
 import * as testRunReport from '../../src/helpers/testRunReport';
 
 const CONTEXT = mockContext;
@@ -316,8 +307,6 @@ describe('testRuns recording', () => {
     expect(fs.existsSync(path.join(RUNS_DIR, run.id, 'b.md'))).toBe(true);
     expect(fs.existsSync(path.join(RUNS_DIR, run.id, 'c.md'))).toBe(true);
     expect(fs.existsSync(path.join(RUNS_DIR, run.id, 'report.html'))).toBe(true);
-    // An upload is for a run that ran
-    expect(sharepoint.shouldUpload).not.toHaveBeenCalled();
   });
 
   test('abandon leaves a run that already finished alone', async () => {
@@ -620,87 +609,5 @@ describe('testRuns reading', () => {
 
     await expect(testRuns.getFlow(run.id, '../outside.md')).rejects.toThrow('Flow not found');
     await expect(testRuns.getFlow(run.id, 'run.json')).rejects.toThrow('Flow not found');
-  });
-});
-
-describe('delivering the report of a finished run', () => {
-  beforeEach(() => {
-    (sharepoint.shouldUpload as jest.Mock).mockReturnValue(false);
-    (sharepoint.uploadReport as jest.Mock).mockResolvedValue(null);
-  });
-
-  /** A one-flow run, finished and ready to have its report taken somewhere. */
-  const finishedRun = async () => {
-    const run = await testRuns.create({ trigger: 'flow', environment: 'local', flows: [{ file: 'a.md' }] });
-    testRuns.flowFinished(run, 'a.md', { content: MARKDOWN, flow: executedFlow() });
-    return run;
-  };
-
-  const storedSummary = (run) =>
-    JSON.parse(fs.readFileSync(path.join(RUNS_DIR, run.id, 'run.json'), 'utf8'));
-
-  test('says nothing about an upload nobody asked for', async () => {
-    const run = await finishedRun();
-
-    await testRuns.finalize(run);
-
-    expect(sharepoint.uploadReport).not.toHaveBeenCalled();
-    expect(storedSummary(run).upload).toBeUndefined();
-  });
-
-  test('records where the report landed', async () => {
-    (sharepoint.shouldUpload as jest.Mock).mockReturnValue(true);
-    const run = await finishedRun();
-
-    // What run.json says while the upload is in flight: the run page reads it
-    // to show that something is happening
-    let inFlight;
-    (sharepoint.uploadReport as jest.Mock).mockImplementation(async () => {
-      inFlight = storedSummary(run).upload;
-      return {
-        target: 'sharepoint',
-        status: 'uploaded',
-        path: 'Test reports/run.html',
-        url: 'https://acme.sharepoint.com/run.html'
-      };
-    });
-
-    await testRuns.finalize(run);
-
-    expect((sharepoint.uploadReport as jest.Mock).mock.calls[0][0]).toMatchObject({
-      dir: run.dir,
-      file: 'report.html'
-    });
-    expect(inFlight).toMatchObject({ target: 'sharepoint', status: 'uploading' });
-    expect(storedSummary(run).upload).toMatchObject({
-      status: 'uploaded',
-      url: 'https://acme.sharepoint.com/run.html'
-    });
-  });
-
-  test('an upload that failed is recorded, and the run still passed', async () => {
-    (sharepoint.shouldUpload as jest.Mock).mockReturnValue(true);
-    (sharepoint.uploadReport as jest.Mock).mockResolvedValue({
-      target: 'sharepoint', status: 'failed', error: 'Access denied'
-    });
-
-    const run = await finishedRun();
-    await testRuns.finalize(run);
-
-    const summary = storedSummary(run);
-    expect(summary.status).toBe('passed');
-    expect(summary.upload).toMatchObject({ status: 'failed', error: 'Access denied' });
-  });
-
-  test('an integration that threw cannot take the run down with it', async () => {
-    (sharepoint.shouldUpload as jest.Mock).mockReturnValue(true);
-    (sharepoint.uploadReport as jest.Mock).mockRejectedValue(new Error('boom'));
-
-    const run = await finishedRun();
-    await expect(testRuns.finalize(run)).resolves.toBeUndefined();
-
-    const summary = storedSummary(run);
-    expect(summary.status).toBe('passed');
-    expect(summary.upload).toMatchObject({ status: 'failed', error: 'boom' });
   });
 });

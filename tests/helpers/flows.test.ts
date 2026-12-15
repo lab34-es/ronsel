@@ -31,25 +31,4 @@ describe('flows.parseValue', () => {
     expect(parsed.errors).toHaveLength(1);
     expect((parsed.segments[0] as any).error).toBeTruthy();
   });
-
-  it('passes the frontmatter xray.testKey through, trimmed', () => {
-    const parsed = flows.parseValue([
-      '---',
-      'title: MD flow',
-      'xray:',
-      '  testKey: " ABC-2049 "',
-      '---',
-      '',
-      'Intro',
-      ''
-    ].join('\n'));
-
-    expect(parsed.xray).toEqual({ testKey: 'ABC-2049' });
-  });
-
-  it('answers a null xray when there is none, or it is malformed', () => {
-    expect(flows.parseValue(MARKDOWN).xray).toBeNull();
-    expect(flows.parseValue('---\nxray: ABC-1\n---\nIntro\n').xray).toBeNull();
-    expect(flows.parseValue('---\nxray:\n  testKey: ""\n---\nIntro\n').xray).toBeNull();
-  });
 });

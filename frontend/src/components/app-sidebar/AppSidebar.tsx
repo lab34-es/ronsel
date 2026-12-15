@@ -1,7 +1,6 @@
 import React, { useRef, useState } from 'react';
 import {
   AppWindow,
-  ArrowUpRight,
   FilePlus2,
   FolderPlus,
   MoreHorizontal,
@@ -9,7 +8,6 @@ import {
   Plus,
   RefreshCw,
   Upload,
-  Workflow,
 } from 'lucide-react';
 
 import {
@@ -38,6 +36,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import FlowTree from '@/components/app-sidebar/FlowTree';
 import FlowDialogs from '@/components/app-sidebar/FlowDialogs';
 import ApplicationDialogs from '@/components/app-sidebar/ApplicationDialogs';
+import Brand from '@/components/shared/Brand';
 import StatusDot from '@/components/shared/StatusDot';
 import { useAppState } from '@/context/AppStateContext';
 import { flowsApi } from '@/services/api';
@@ -45,7 +44,8 @@ import { folderUrl } from '@/lib/flows';
 import { dotStatus, runLabel, runScore, testRunUrl } from '@/lib/testRuns';
 import { useActiveLocation, useWorkspace } from '@/workspace/WorkspaceContext';
 
-// The sidebar shows the freshest runs; the Test runs page has them all
+// The sidebar starts with the freshest runs and brings this many more each
+// time it is asked to; the Test runs page has them all at once
 const SIDEBAR_RUNS = 10;
 
 export function AppSidebar() {
@@ -53,6 +53,7 @@ export function AppSidebar() {
   const location = useActiveLocation();
   const { tree, treeLoading, refreshTree, applications, applicationsLoading, testRuns } = useAppState();
 
+  const [shownRuns, setShownRuns] = useState(SIDEBAR_RUNS);
   const [action, setAction] = useState<any>(null);
   const [applicationAction, setApplicationAction] = useState<any>(null);
   const uploadInputRef = useRef<any>(null);
@@ -97,57 +98,12 @@ export function AppSidebar() {
 
   return (
     <Sidebar>
-      <SidebarHeader>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton size="lg" onClick={() => openTab('/')}>
-              {/* The tool's own mark: ink panel, bone stroke, brand radius. */}
-              <div className="bg-sidebar-primary text-sidebar-primary-foreground flex aspect-square size-8 items-center justify-center rounded-md">
-                <Workflow className="size-4" />
-              </div>
-              <div className="grid flex-1 text-left leading-tight">
-                {/* The name: Medium 500, all lowercase. */}
-                <span className="flex items-baseline gap-1.5 truncate font-mono text-sm tracking-[-0.04em]">
-                  <span className="truncate">
-                    <span className="font-medium">ronsel</span>
-                  </span>
-                  {/* Which release this is, baked in at build time from the
-                      package's version (see `define` in vite.config.ts). */}
-                  <span className="text-muted-foreground text-[0.625rem] font-normal tracking-normal">
-                    v{__APP_VERSION__}
-                  </span>
-                </span>
-                <span className="text-muted-foreground truncate text-xs">E2E flow testing</span>
-              </div>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
-
-        {/* Anchors cannot live inside the menu button above (it is itself a
-            button), so the two outbound links sit on their own row. */}
-        <div className="text-muted-foreground flex items-center gap-2 px-2 text-xs group-data-[collapsible=icon]:hidden">
-          <a
-            href="https://ronsel.lab34.es"
-            target="_blank"
-            rel="noreferrer"
-            className="hover:text-sidebar-accent-foreground inline-flex items-center gap-1 underline-offset-4 hover:underline"
-          >
-            Website
-            <ArrowUpRight className="size-3" />
-          </a>
-          <span aria-hidden="true" className="opacity-40">
-            ·
-          </span>
-          <a
-            href="https://lab34.es"
-            target="_blank"
-            rel="noreferrer"
-            className="hover:text-sidebar-accent-foreground inline-flex items-center gap-1 underline-offset-4 hover:underline"
-          >
-            lab34
-            <ArrowUpRight className="size-3" />
-          </a>
-        </div>
+      <SidebarHeader className="gap-2 px-3 pb-1 pt-3">
+        <button type="button" className="flex items-center justify-between gap-2 px-1 py-1"
+          onClick={() => openTab('/')} title="Open home" aria-label="Ronsel home">
+          <Brand />
+          <span className="text-muted-foreground text-xs tabular-nums">v{__APP_VERSION__}</span>
+        </button>
       </SidebarHeader>
 
       <SidebarContent>
@@ -218,7 +174,7 @@ export function AppSidebar() {
               </div>
             ) : (
               <SidebarMenu>
-                {testRuns.slice(0, SIDEBAR_RUNS).map((run) => (
+                {testRuns.slice(0, shownRuns).map((run) => (
                   <SidebarMenuItem key={run.id}>
                     <SidebarMenuButton
                       isActive={location.pathname.startsWith(testRunUrl(run.id))}
@@ -238,6 +194,15 @@ export function AppSidebar() {
                     <SidebarMenuBadge>{runScore(run)}</SidebarMenuBadge>
                   </SidebarMenuItem>
                 ))}
+                {/* Each click brings the next ten, for as long as there are any */}
+                {testRuns.length > shownRuns && (
+                  <SidebarMenuItem>
+                    <SidebarMenuButton size="sm" className="text-muted-foreground"
+                      onClick={() => setShownRuns(shownRuns + SIDEBAR_RUNS)}>
+                      Show more runs
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                )}
               </SidebarMenu>
             )}
           </SidebarGroupContent>

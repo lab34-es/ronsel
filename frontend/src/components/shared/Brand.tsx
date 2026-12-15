@@ -1,0 +1,18 @@
+import mark from '/favicon.svg';
+
+/** The mark is shared with the browser tab. The lettering follows the theme. */
+export default function Brand() {
+  return (
+    <span role="img" aria-label="ronsel" className="ronsel-brand">
+      <img src={mark} width="394" height="254" alt="" />
+      <svg viewBox="0 0 956 250" aria-hidden="true" fill="currentColor" fillRule="evenodd">
+        <path d="M0 235V70Q0 62 8 62H43Q50 62 50 70V84Q75 49 117 61Q124 63 122 70L115 103Q114 111 106 108C73 100 50 122 50 156V235Q50 242 43 242H8Q0 242 0 235Z" />
+        <path d="M218 56A99 94 0 1 1 218 244A99 94 0 1 1 218 56M218 101A48 49 0 1 0 218 199A48 49 0 1 0 218 101" />
+        <path d="M337 235V70Q337 62 345 62H379Q387 62 387 70V82Q405 57 441 57C482 57 510 89 510 132V235Q510 242 502 242H467Q459 242 459 235V140C459 91 387 90 387 144V235Q387 242 379 242H345Q337 242 337 235Z" />
+        <path d="M672 75Q681 80 676 88L657 112Q653 117 646 112Q625 96 600 96C577 96 577 117 598 121L641 133C700 150 701 226 638 241Q582 257 533 219Q525 212 531 205L549 184Q554 179 560 184Q588 207 619 203C640 201 642 184 621 178L577 166C513 148 521 72 583 59Q632 49 672 75Z" />
+        <path d="M750 166C760 203 806 210 835 185Q840 180 846 184L871 201Q876 205 871 211Q837 250 783 245C670 235 669 70 780 57C840 50 886 94 882 159Q882 166 875 166ZM750 132H832C826 88 760 87 750 132Z" />
+        <rect x="901" y="0" width="54" height="243" rx="7" />
+      </svg>
+    </span>
+  );
+}

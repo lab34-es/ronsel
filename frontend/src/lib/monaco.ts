@@ -19,26 +19,24 @@ self.MonacoEnvironment = {
   },
 };
 
-/* The editor painted with the brand palette: ink on white panels in light,
-   bone on carbon in dark, warm token colours in both. */
 monaco.editor.defineTheme('lab34-light', {
   base: 'vs',
   inherit: true,
   rules: [
-    { token: '', foreground: '201f1d' },
-    { token: 'comment', foreground: '9b9797', fontStyle: 'italic' },
-    { token: 'keyword', foreground: '7d5411' },
-    { token: 'string', foreground: '3e7a4e' },
-    { token: 'number', foreground: '8a5a2a' },
-    { token: 'type', foreground: '3a6ea5' },
+    { token: '', foreground: '101f39' },
+    { token: 'comment', foreground: '65728b', fontStyle: 'italic' },
+    { token: 'keyword', foreground: '5932b6' },
+    { token: 'string', foreground: '00705c' },
+    { token: 'number', foreground: 'a64c14' },
+    { token: 'type', foreground: '2655ad' },
   ],
   colors: {
     'editor.background': '#ffffff',
-    'editor.foreground': '#201f1d',
-    'editorLineNumber.foreground': '#9b9797',
-    'editorCursor.foreground': '#201f1d',
-    'editor.selectionBackground': '#b6823548',
-    'focusBorder': '#b68235',
+    'editor.foreground': '#101f39',
+    'editorLineNumber.foreground': '#65728b',
+    'editorCursor.foreground': '#101f39',
+    'editor.selectionBackground': '#704aff33',
+    'focusBorder': '#704aff',
   },
 });
 
@@ -46,20 +44,20 @@ monaco.editor.defineTheme('lab34-dark', {
   base: 'vs-dark',
   inherit: true,
   rules: [
-    { token: '', foreground: 'f3f2f2' },
-    { token: 'comment', foreground: '8f8b8a', fontStyle: 'italic' },
-    { token: 'keyword', foreground: 'c99a55' },
-    { token: 'string', foreground: '7cbe8d' },
-    { token: 'number', foreground: 'd0a06a' },
-    { token: 'type', foreground: '7fa9d6' },
+    { token: '', foreground: 'd4dced' },
+    { token: 'comment', foreground: '929fbb', fontStyle: 'italic' },
+    { token: 'keyword', foreground: 'c4a0ff' },
+    { token: 'string', foreground: '72dfc4' },
+    { token: 'number', foreground: 'ffb78d' },
+    { token: 'type', foreground: '8fbfff' },
   ],
   colors: {
-    'editor.background': '#2d2b2b',
-    'editor.foreground': '#f3f2f2',
-    'editorLineNumber.foreground': '#8f8b8a',
-    'editorCursor.foreground': '#f3f2f2',
-    'editor.selectionBackground': '#b6823555',
-    'focusBorder': '#c99a55',
+    'editor.background': '#101522',
+    'editor.foreground': '#d4dced',
+    'editorLineNumber.foreground': '#929fbb',
+    'editorCursor.foreground': '#d4dced',
+    'editor.selectionBackground': '#a48aff45',
+    'focusBorder': '#c4a0ff',
   },
 });
 

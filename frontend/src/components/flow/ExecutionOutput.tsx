@@ -33,7 +33,7 @@ function Section({ title, defaultOpen = false, badge, children }: {
 }) {
   return (
     <Collapsible defaultOpen={defaultOpen} className="group/section">
-      <CollapsibleTrigger className="text-muted-foreground hover:text-foreground flex w-full cursor-pointer items-center gap-1 py-1 text-xs font-semibold uppercase tracking-wide">
+      <CollapsibleTrigger className="text-muted-foreground hover:text-foreground flex w-full cursor-pointer items-center gap-1 py-1 text-xs font-medium">
         <ChevronRight className="size-3.5 transition-transform group-data-[state=open]/section:rotate-90" />
         {title}
         {badge}
@@ -65,7 +65,7 @@ function ErrorReport({ error }) {
       <p className="text-destructive flex flex-wrap items-center gap-2 font-semibold">
         {error.name || 'Error'}
         {error.code !== undefined && error.code !== null && (
-          <Badge variant="outline" className="font-mono text-[10px]">{String(error.code)}</Badge>
+          <Badge variant="outline" className="font-mono text-xs">{String(error.code)}</Badge>
         )}
       </p>
       <p className="mt-0.5 font-mono break-words">{error.message}</p>
@@ -75,7 +75,7 @@ function ErrorReport({ error }) {
           {causes.length > 0 && (
             <ul className="mb-2 space-y-1">
               {causes.map((cause, index) => (
-                <li key={index} className="font-mono text-[11px] break-words">
+                <li key={index} className="font-mono text-xs break-words">
                   <span className="text-muted-foreground">{cause.name}</span>{' '}
                   {cause.message}
                   {cause.code !== undefined && cause.code !== null && (
@@ -89,7 +89,7 @@ function ErrorReport({ error }) {
           {details.length > 0 && (
             <ul className="mb-2 space-y-1">
               {details.map(([key, value]) => (
-                <li key={key} className="font-mono text-[11px] break-words">
+                <li key={key} className="font-mono text-xs break-words">
                   <span className="text-muted-foreground">{key}:</span> {String(value)}
                 </li>
               ))}
@@ -136,23 +136,23 @@ function TestReport({ report }) {
               <div key={index} className="border-destructive/40 bg-destructive/5 space-y-1 rounded-md border px-3 py-2 text-xs">
                 <p className="font-medium">{error.message}</p>
                 {'expression' in error && (
-                  <p className="font-mono text-[11px]">
+                  <p className="font-mono text-xs">
                     <span className="text-muted-foreground">expression:</span> {error.expression}
                   </p>
                 )}
                 {'expected' in error && (
-                  <p className="font-mono text-[11px]">
+                  <p className="font-mono text-xs">
                     <span className="text-success">expected:</span> {asJson(error.expected)}
                   </p>
                 )}
                 {('actual' in error || 'actualValue' in error) && (
-                  <p className="font-mono text-[11px]">
+                  <p className="font-mono text-xs">
                     <span className="text-destructive">actual:</span>{' '}
                     {asJson('actual' in error ? error.actual : error.actualValue)}
                   </p>
                 )}
                 {'errors' in error && Array.isArray(error.errors) && error.errors.map((sub, subIndex) => (
-                  <p key={subIndex} className="font-mono text-[11px]">{asJson(sub)}</p>
+                  <p key={subIndex} className="font-mono text-xs">{asJson(sub)}</p>
                 ))}
               </div>
             ))}
@@ -194,90 +194,104 @@ export function ExecutionOutput({ stepData, inputRequest = null, onAnswerInput =
   const responseStatus = response?.status;
   const attachments = Array.isArray(stepData.attachments) ? stepData.attachments : [];
 
+  const canInspect = Boolean(response || stepData.testReport || (request && Object.keys(request).length));
+  const failed = execution.status === 'failed' || execution.status === 'error' || stepData.testReport?.hasErrors;
+
   return (
-    <div className="border-t bg-muted/20 px-4 py-3" data-role="execution-output">
-      {/* Status line */}
-      <div className="mb-2 flex flex-wrap items-center gap-2">
-        {waiting ? (
-          <Badge variant="info" className="gap-1">
-            <Keyboard className="size-3" /> Waiting for input
-          </Badge>
-        ) : (
-          <Badge variant={meta.variant} className="gap-1">
-            <meta.Icon className={cn('size-3', meta.iconClass)} /> {meta.label}
-          </Badge>
-        )}
-        {duration && <span className="text-muted-foreground font-mono text-xs">{duration}</span>}
-        {execution.attempt > 0 && (
-          <Badge variant="warning" className="text-[10px]">retry #{execution.attempt}</Badge>
-        )}
-        {responseStatus !== undefined && responseStatus !== null && (
-          <Badge variant={responseStatus < 400 ? 'secondary' : 'destructive'} className="font-mono text-[10px]">
-            HTTP {responseStatus}
-          </Badge>
-        )}
-      </div>
+    <div className="step-result" data-role="execution-output" data-status={execution.status}>
+      <details key={failed ? 'failure' : 'normal'} open={failed || undefined}>
+        <summary className="result-summary" onClick={canInspect ? undefined : (e) => e.preventDefault()}>
+          {waiting ? (
+            <Badge variant="info" className="gap-1">
+              <Keyboard className="size-3" /> Waiting for input
+            </Badge>
+          ) : (
+            <Badge variant={meta.variant} className="gap-1">
+              <meta.Icon className={cn('size-3', meta.iconClass)} /> {meta.label}
+            </Badge>
+          )}
+          {duration && <span className="text-muted-foreground font-mono text-xs">{duration}</span>}
+          {execution.attempt > 0 && (
+            <Badge variant="warning" className="text-xs">retry #{execution.attempt}</Badge>
+          )}
+          {responseStatus !== undefined && responseStatus !== null && (
+            <Badge variant={responseStatus < 400 ? 'secondary' : 'destructive'} className="font-mono text-xs">
+              HTTP {responseStatus}
+            </Badge>
+          )}
+          {canInspect && (
+            <span className="inspect-result">
+              Details <ChevronRight className="size-4" />
+            </span>
+          )}
+        </summary>
 
-      {/* What the step is asking the person for, if anything */}
-      {waiting && <StepInput request={inputRequest} onAnswer={onAnswerInput} />}
-
-      {/* Runner error */}
-      <ErrorReport error={execution.error} />
-
-      {/* Screenshots and recordings, each one as soon as it is written. Open
-          from the start: a picture is the one thing here that is read at a
-          glance, and on a failure it is usually the answer */}
-      {attachments.length > 0 && (
-        <Section
-          title="Attachments"
-          defaultOpen
-          badge={<Badge variant="secondary" className="ml-1 text-[10px]">{attachments.length}</Badge>}
-        >
-          <StepAttachments attachments={attachments} runId={runId} />
-        </Section>
-      )}
-
-      {/* Request (parameters after replacers were applied) */}
-      {request && Object.keys(request).length > 0 && (
-        <Section title="Request">
-          <CodeBlock code={asJson(request)} language="json" />
-        </Section>
-      )}
-
-      {/* Response */}
-      {response && (
-        <>
-          {response.headers && Object.keys(response.headers).length > 0 && (
-            <Section title="Response headers">
-              <CodeBlock code={asJson(response.headers)} language="json" />
+        <div className="result-details">
+          {/* Request (parameters after replacers were applied) */}
+          {request && Object.keys(request).length > 0 && (
+            <Section title="Request">
+              <CodeBlock code={asJson(request)} language="json" />
             </Section>
           )}
-          <Section title="Response body">
-            {response.body !== undefined && response.body !== null && response.body !== '' ? (
-              <CodeBlock
-                code={typeof response.body === 'string' ? response.body : asJson(response.body)}
-                language={typeof response.body === 'string' ? undefined : 'json'}
-              />
-            ) : (
-              <p className="text-muted-foreground text-xs">Empty body</p>
-            )}
-          </Section>
-        </>
-      )}
 
-      {/* Test report */}
-      {stepData.testReport && (
-        <Section
-          title="Tests"
-          defaultOpen
-          badge={
-            stepData.testReport.hasErrors
-              ? <Badge variant="destructive" className="ml-1 text-[10px]">failed</Badge>
-              : <Badge variant="success" className="ml-1 text-[10px]">passed</Badge>
-          }
-        >
-          <TestReport report={stepData.testReport} />
-        </Section>
+          {/* Response */}
+          {response && (
+            <>
+              {response.headers && Object.keys(response.headers).length > 0 && (
+                <Section title="Response headers">
+                  <CodeBlock code={asJson(response.headers)} language="json" />
+                </Section>
+              )}
+              <Section title="Response body">
+                {response.body !== undefined && response.body !== null && response.body !== '' ? (
+                  <CodeBlock
+                    code={typeof response.body === 'string' ? response.body : asJson(response.body)}
+                    language={typeof response.body === 'string' ? undefined : 'json'}
+                  />
+                ) : (
+                  <p className="text-muted-foreground text-xs">Empty body</p>
+                )}
+              </Section>
+            </>
+          )}
+
+          {/* Test report */}
+          {stepData.testReport && (
+            <Section
+              title="Tests"
+              defaultOpen
+              badge={
+                stepData.testReport.hasErrors
+                  ? <Badge variant="destructive" className="ml-1 text-xs">failed</Badge>
+                  : <Badge variant="success" className="ml-1 text-xs">passed</Badge>
+              }
+            >
+              <TestReport report={stepData.testReport} />
+            </Section>
+          )}
+        </div>
+      </details>
+      {(waiting || execution.error || attachments.length > 0) && (
+        <div className="px-4 pb-3">
+          {/* What the step is asking the person for, if anything */}
+          {waiting && <StepInput request={inputRequest} onAnswer={onAnswerInput} />}
+
+          {/* Runner error */}
+          <ErrorReport error={execution.error} />
+
+          {/* Screenshots and recordings, each one as soon as it is written. Open
+              from the start: a picture is the one thing here that is read at a
+              glance, and on a failure it is usually the answer */}
+          {attachments.length > 0 && (
+            <Section
+              title="Attachments"
+              defaultOpen
+              badge={<Badge variant="secondary" className="ml-1 text-xs">{attachments.length}</Badge>}
+            >
+              <StepAttachments attachments={attachments} runId={runId} />
+            </Section>
+          )}
+        </div>
       )}
     </div>
   );

@@ -18,6 +18,7 @@ const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7;
 const SIDEBAR_WIDTH = 288;
 const SIDEBAR_MIN_WIDTH = 180;
 const SIDEBAR_MAX_WIDTH = 560;
+const SIDEBAR_KEYBOARD_STEP = 16;
 const SIDEBAR_WIDTH_MOBILE = '18rem';
 const SIDEBAR_WIDTH_ICON = '3rem';
 const SIDEBAR_KEYBOARD_SHORTCUT = 'b';
@@ -87,7 +88,7 @@ function SidebarProvider({
   React.useEffect(() => {
     if (!isResizing) return undefined;
     const { cursor, userSelect } = document.body.style;
-    document.body.style.cursor = 'col-resize';
+    document.body.style.cursor = 'ew-resize';
     document.body.style.userSelect = 'none';
     return () => {
       document.body.style.cursor = cursor;
@@ -256,21 +257,71 @@ function SidebarTrigger({ className, onClick, ...props }: React.ComponentProps<t
   );
 }
 
-function SidebarRail({ className, onClick, ...props }: React.ComponentProps<'button'> & Record<string, any>) {
-  const { toggleSidebar, setWidth, setIsResizing, state } = useSidebar();
+/** Which edge of the window the sidebar holding `element` hangs from. */
+function sidebarSide(element: Element) {
+  const sidebar = element.closest<HTMLElement>('[data-slot="sidebar"]');
+  return sidebar?.dataset.side === 'right' ? 'right' : 'left';
+}
+
+/**
+ * The sidebar's inner edge.
+ *
+ * Expanded, it is a splitter that behaves like the dock's own sashes next to
+ * it: drag it to resize, double-click it to go back to the default width, or
+ * focus it and use the arrow keys (Shift for bigger steps, Home and End for
+ * the limits). Its line turns to the ring color on hover after the dock's
+ * delay, and at once while it is dragged or focused from the keyboard. A
+ * click does nothing, so grabbing the edge can never hide the sidebar by
+ * accident: the top bar's toggle and Cmd/Ctrl+B do that.
+ *
+ * Collapsed, it is a strip at the window's edge that opens the sidebar again.
+ */
+function SidebarRail({ className, onClick, ...props }: React.HTMLAttributes<HTMLElement> & Record<string, any>) {
+  const { toggleSidebar, width, setWidth, setIsResizing, state } = useSidebar();
   const dragRef = React.useRef<any>(null);
-  const draggedRef = React.useRef(false);
+
+  const placement = 'absolute inset-y-0 z-20 hidden w-4 -translate-x-1/2 group-data-[side=left]:-right-4 group-data-[side=right]:left-0 sm:flex';
+
+  if (state === 'collapsed') {
+    return (
+      <button
+        type="button"
+        data-sidebar="rail"
+        data-slot="sidebar-rail"
+        aria-label="Open sidebar"
+        title="Open sidebar"
+        tabIndex={-1}
+        onClick={(event) => {
+          onClick?.(event);
+          toggleSidebar();
+        }}
+        className={cn(
+          placement,
+          'hover:after:bg-sidebar-border transition-all ease-linear after:absolute after:inset-y-0 after:left-1/2 after:w-[2px]',
+          '[[data-side=left][data-state=collapsed]_&]:cursor-e-resize [[data-side=right][data-state=collapsed]_&]:cursor-w-resize',
+          'hover:group-data-[collapsible=offcanvas]:bg-sidebar group-data-[collapsible=offcanvas]:translate-x-0 group-data-[collapsible=offcanvas]:after:left-full',
+          '[[data-side=left][data-collapsible=offcanvas]_&]:-right-2',
+          '[[data-side=right][data-collapsible=offcanvas]_&]:-left-2',
+          className
+        )}
+        {...props}
+      />
+    );
+  }
+
+  const atMin = width <= SIDEBAR_MIN_WIDTH;
+  const atMax = width >= SIDEBAR_MAX_WIDTH;
 
   const handlePointerDown = (event) => {
-    draggedRef.current = false;
-    if (event.button !== 0 || state !== 'expanded') return;
-    const sidebar = event.currentTarget.closest('[data-slot="sidebar"]');
-    const container = sidebar?.querySelector('[data-slot="sidebar-container"]');
+    if (event.button !== 0) return;
+    const container = event.currentTarget
+      .closest('[data-slot="sidebar"]')
+      ?.querySelector('[data-slot="sidebar-container"]');
     dragRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
-      startWidth: container ? container.getBoundingClientRect().width : SIDEBAR_WIDTH,
-      side: sidebar?.dataset.side === 'right' ? 'right' : 'left',
+      startWidth: container ? container.getBoundingClientRect().width : width,
+      side: sidebarSide(event.currentTarget),
     };
     event.currentTarget.setPointerCapture(event.pointerId);
     setIsResizing(true);
@@ -280,7 +331,6 @@ function SidebarRail({ className, onClick, ...props }: React.ComponentProps<'but
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     const delta = drag.side === 'right' ? drag.startX - event.clientX : event.clientX - drag.startX;
-    if (Math.abs(delta) > 3) draggedRef.current = true;
     setWidth(drag.startWidth + delta);
   };
 
@@ -294,36 +344,52 @@ function SidebarRail({ className, onClick, ...props }: React.ComponentProps<'but
     setIsResizing(false);
   };
 
-  const handleClick = (event) => {
-    onClick?.(event);
-    // A drag ends with a click event too; only a genuine click toggles the sidebar.
-    if (draggedRef.current) {
-      draggedRef.current = false;
-      return;
-    }
-    toggleSidebar();
+  const handleKeyDown = (event) => {
+    const step = event.shiftKey ? SIDEBAR_KEYBOARD_STEP * 4 : SIDEBAR_KEYBOARD_STEP;
+    const outward = sidebarSide(event.currentTarget) === 'right' ? 'ArrowLeft' : 'ArrowRight';
+    const inward = outward === 'ArrowRight' ? 'ArrowLeft' : 'ArrowRight';
+    const next = {
+      [outward]: width + step,
+      [inward]: width - step,
+      Home: SIDEBAR_MIN_WIDTH,
+      End: SIDEBAR_MAX_WIDTH,
+    }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    setWidth(next);
   };
 
   return (
-    <button
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize sidebar"
+      aria-valuenow={width}
+      aria-valuemin={SIDEBAR_MIN_WIDTH}
+      aria-valuemax={SIDEBAR_MAX_WIDTH}
+      tabIndex={0}
       data-sidebar="rail"
       data-slot="sidebar-rail"
-      aria-label="Toggle Sidebar"
-      tabIndex={-1}
+      title="Drag to resize, double-click to reset"
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
-      onClick={handleClick}
-      title="Drag to resize, click to toggle"
+      onDoubleClick={() => setWidth(SIDEBAR_WIDTH)}
+      onKeyDown={handleKeyDown}
+      onClick={onClick}
       className={cn(
-        'hover:after:bg-sidebar-border absolute inset-y-0 z-20 hidden w-4 -translate-x-1/2 transition-all ease-linear group-data-[side=left]:-right-4 group-data-[side=right]:left-0 after:absolute after:inset-y-0 after:left-1/2 after:w-[2px] sm:flex',
-        'in-data-[resizing=true]:transition-none in-data-[resizing=true]:after:bg-sidebar-border',
-        'in-data-[side=left]:cursor-w-resize in-data-[side=right]:cursor-e-resize',
-        '[[data-side=left][data-state=collapsed]_&]:cursor-e-resize [[data-side=right][data-state=collapsed]_&]:cursor-w-resize',
-        'hover:group-data-[collapsible=offcanvas]:bg-sidebar group-data-[collapsible=offcanvas]:translate-x-0 group-data-[collapsible=offcanvas]:after:left-full',
-        '[[data-side=left][data-collapsible=offcanvas]_&]:-right-2',
-        '[[data-side=right][data-collapsible=offcanvas]_&]:-left-2',
+        placement,
+        // The line is the focus indicator; keep the global :focus-visible ring off it.
+        'touch-none outline-none! select-none',
+        // The cursor says which ways the edge can still go, as the dock's sashes do.
+        !atMin && !atMax && 'cursor-ew-resize',
+        atMin && 'in-data-[side=left]:cursor-e-resize in-data-[side=right]:cursor-w-resize',
+        atMax && 'in-data-[side=left]:cursor-w-resize in-data-[side=right]:cursor-e-resize',
+        // The line over the border, timed like --dv-active-sash-* in workspace.css.
+        'after:absolute after:inset-y-0 after:left-1/2 after:w-1 after:-translate-x-1/2 after:transition-colors after:duration-100 after:ease-in-out',
+        'hover:after:bg-sidebar-ring hover:after:delay-500 focus-visible:after:bg-sidebar-ring',
+        'in-data-[resizing=true]:after:bg-sidebar-ring in-data-[resizing=true]:after:transition-none!',
         className
       )}
       {...props}

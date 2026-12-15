@@ -133,8 +133,8 @@ const humanize = (part) => String(part)
  */
 const defaultDisplayName = (id) => {
   const segments = String(id).split('.').slice(1);
-  // A nested frontmatter field reads as its whole path -- "xray.testKey" is
-  // "Xray Test Key", which still tells the two "testKey" columns of a
+  // A nested frontmatter field reads as its whole path -- "audit.signedOffBy"
+  // is "Audit Signed Off By", which still tells two "signedOffBy" columns of a
   // document apart
   return (segments.length ? segments : [String(id)]).map(humanize).join(' ');
 };
@@ -535,8 +535,8 @@ const serialize = (value) => {
 
 /**
  * Every column id a flow's frontmatter offers: its own keys, and the keys of
- * any embedded object below them -- `xray: { testKey: ... }` is offered as
- * `note.xray` and as `note.xray.testKey`.
+ * any embedded object below them -- `audit: { status: ... }` is offered as
+ * `note.audit` and as `note.audit.status`.
  *
  * A list is a value rather than a group of columns, so arrays are not walked.
  *

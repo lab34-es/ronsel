@@ -7,7 +7,6 @@ jest.mock('yargs-parser', () => () => ({}));
 jest.mock('../../src/helpers/flows');
 jest.mock('../../src/helpers/inputs');
 jest.mock('../../src/helpers/bases');
-jest.mock('../../src/helpers/jira');
 jest.mock('../../src/helpers/applications');
 jest.mock('../../src/helpers/envTransfer');
 jest.mock('../../src/helpers/context');
@@ -23,7 +22,6 @@ import request from 'supertest';
 import * as flows from '../../src/helpers/flows';
 import * as inputs from '../../src/helpers/inputs';
 import * as bases from '../../src/helpers/bases';
-import * as jira from '../../src/helpers/jira';
 import * as apps from '../../src/helpers/applications';
 import * as envTransfer from '../../src/helpers/envTransfer';
 import * as contextHelper from '../../src/helpers/context';
@@ -473,27 +471,6 @@ describe('/api/test-runs', () => {
       expect(res.status).toBe(404);
       expect(res.body).toEqual({ error: 'Attachment not found' });
     });
-  });
-});
-
-describe('/api/jira/tests', () => {
-  test('splits, trims and drops empty keys', async () => {
-    (jira.getTests as jest.Mock).mockResolvedValue({});
-    await request(app).get('/api/jira/tests').query({ keys: 'ABC-1, ABC-2 ,,' });
-    expect(jira.getTests).toHaveBeenCalledWith(['ABC-1', 'ABC-2']);
-  });
-
-  test('no keys at all asks for an empty list', async () => {
-    (jira.getTests as jest.Mock).mockResolvedValue({});
-    await request(app).get('/api/jira/tests');
-    expect(jira.getTests).toHaveBeenCalledWith([]);
-  });
-
-  test('a Jira failure maps to 500', async () => {
-    (jira.getTests as jest.Mock).mockRejectedValue(new Error('unauthorized'));
-    const res = await request(app).get('/api/jira/tests').query({ keys: 'ABC-1' });
-    expect(res.status).toBe(500);
-    expect(res.body).toEqual({ error: 'unauthorized' });
   });
 });
 

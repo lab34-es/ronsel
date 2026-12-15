@@ -63,8 +63,8 @@ export type Segment = MarkdownSegment | StepSegment;
  * The result of parsing a markdown flow.
  *
  * Frontmatter keys are spread onto the result, so the index signature is part
- * of the contract rather than a loophole: callers read `parsed.version`,
- * `parsed.xray` and any other user-defined property straight off it.
+ * of the contract rather than a loophole: callers read `parsed.version` and
+ * any other user-defined property straight off it.
  */
 export interface ParsedMarkdownFlow extends Record<string, any> {
   title: string | null;
