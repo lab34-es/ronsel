@@ -5,23 +5,15 @@ import { AlertCircle, ChevronRight, History } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
-import CodeBlock from '@/components/shared/CodeBlock';
+import Notebook from '@/components/flow/Notebook';
+import StepCell from '@/components/flow/StepCell';
 import Markdown from '@/components/shared/Markdown';
-import ExecutionOutput from '@/components/flow/ExecutionOutput';
 import { testRunsApi } from '@/services/api';
 import { runLabel, testRunUrl } from '@/lib/testRuns';
-import { cn } from '@/lib/utils';
 
 const STATUS_BADGES = {
   passed: { label: 'Passed', variant: 'success' },
   failed: { label: 'Failed', variant: 'destructive' },
-};
-
-const STATUS_BORDERS = {
-  passed: 'border-l-success',
-  failed: 'border-l-destructive',
-  error: 'border-l-destructive',
-  skipped: 'border-l-muted-foreground/40',
 };
 
 /**
@@ -75,9 +67,10 @@ export function TestRunFlowPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">
-      {/* Header */}
-      <div className="bg-background/95 sticky top-0 z-10 border-b px-6 py-3 backdrop-blur">
-        <div className="mx-auto w-full max-w-4xl">
+      {/* Header: a bar across the panel, like the toolbar of a flow -- the
+          notebook under it centres itself, index included */}
+      <div className="bg-background/95 sticky top-0 z-10 border-b px-[1.375rem] py-3 backdrop-blur">
+        <div className="w-full">
           <div className="text-muted-foreground flex items-center gap-1 text-xs">
             <Link to="/test-runs" className="hover:text-foreground inline-flex items-center gap-1">
               <History className="size-3.5" /> Test runs
@@ -100,9 +93,10 @@ export function TestRunFlowPage() {
         </div>
       </div>
 
-      {/* The document, with the stored output under each step */}
-      <div className="min-h-0 flex-1 overflow-auto">
-        <div className="mx-auto w-full max-w-4xl space-y-1 px-6 py-6">
+      {/* The document, with the stored output under each step, and the same
+          index beside it the flow has while it is being written */}
+      <Notebook flow={flow} results={flow.results}>
+        <div className="stored-notebook">
           {flow.testRun?.error && (
             <Alert variant="destructive" className="mb-4">
               <AlertCircle />
@@ -120,44 +114,20 @@ export function TestRunFlowPage() {
               (candidate) => candidate && candidate.stepIndex === segment.stepIndex
             );
             const result = flow.results?.[segment.stepIndex];
-            const status = result?.execution?.status;
 
             return (
-              <div
+              <StepCell
                 key={index}
-                data-role="step-cell"
-                className={cn(
-                  'my-4 overflow-hidden rounded-lg border border-l-4 bg-card shadow-sm',
-                  STATUS_BORDERS[status] || 'border-l-border'
-                )}
-              >
-                <div className="flex flex-wrap items-center gap-2 border-b bg-muted/40 px-4 py-2">
-                  <span className="text-muted-foreground font-mono text-xs">
-                    step {segment.stepIndex + 1}
-                  </span>
-                  {step?.application && (
-                    <Badge variant="outline" className="font-mono text-[10px]">
-                      {step.application}{step.method ? ` · ${step.method}` : ''}
-                    </Badge>
-                  )}
-                  {segment.error && (
-                    <span className="text-destructive text-xs">{segment.error}</span>
-                  )}
-                  {step?.enabled === false && (
-                    <span className="text-muted-foreground ml-auto text-[10px] uppercase tracking-wide">
-                      disabled
-                    </span>
-                  )}
-                </div>
-
-                <CodeBlock code={segment.content} language="yaml" className="rounded-none border-0" />
-
-                <ExecutionOutput stepData={result} runId={flow.runId || id} />
-              </div>
+                segment={segment}
+                step={step}
+                stepData={result}
+                enabled={step?.enabled !== false}
+                runId={flow.runId || id}
+              />
             );
           })}
         </div>
-      </div>
+      </Notebook>
     </div>
   );
 }

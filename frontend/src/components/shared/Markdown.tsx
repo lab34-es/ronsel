@@ -40,6 +40,9 @@ export function Markdown({ children, className }: { children?: any; className?: 
             }
             return <pre>{preChildren}</pre>;
           },
+          table({ node: _node, ...props }) {
+            return <div className="overflow-x-auto"><table {...props} /></div>;
+          },
           // Prose here is a flow or a README, never a page of the app, so
           // every link is outbound and opens in a new tab.
           a({ children: linkChildren, node: _node, href, ...props }) {

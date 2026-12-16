@@ -29,8 +29,6 @@ import { type SlashCommand, expandTemplate, filterSlashCommands } from '@/lib/sl
 export interface StepBinding {
   step?: any;
   stepData?: any;
-  xrayTest?: any;
-  jiraBaseUrl?: string;
   inputRequest?: any;
   /** The test run the step's screenshots and recordings are fetched from. */
   runId?: string;
@@ -44,6 +42,8 @@ interface BlockEditorProps {
   /** Everything the step cell at `stepIndex` shows besides its own YAML. */
   resolveStep: (stepIndex: number) => StepBinding;
   onAnswerInput?: any;
+  title?: string;
+  renderProperties?: (titleInBody: boolean) => React.ReactNode;
 }
 
 const LIST_LINE = /^([ \t]*)(?:([-*+])|(\d{1,9})([.)]))([ \t]+)(\[[ xX]\][ \t]+)?/;
@@ -163,7 +163,9 @@ const RenderedBlock = React.memo(function RenderedBlock({ text }: { text: string
  * drag it anywhere, and a bin to take it out — and Alt+↑/↓ moves the selected
  * block from the keyboard.
  */
-export function BlockEditor({ value, onChange, resolveStep, onAnswerInput }: BlockEditorProps) {
+export function BlockEditor({
+  value, onChange, resolveStep, onAnswerInput, title, renderProperties,
+}: BlockEditorProps) {
   const [doc, setDoc] = useState(() => parseDocument(value));
   const [editingId, setEditingId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -801,8 +803,8 @@ export function BlockEditor({ value, onChange, resolveStep, onAnswerInput }: Blo
     index: number,
     blockId: string
   ) => {
-    // Keys typed inside the source textarea bubble up here too
-    if (editingRef.current === blockId) return;
+    // A disclosure, switch or input inside the block owns its keyboard events.
+    if (event.target !== event.currentTarget || editingRef.current === blockId) return;
 
     const block = docRef.current.blocks[index];
     if (!block) return;
@@ -1016,8 +1018,14 @@ export function BlockEditor({ value, onChange, resolveStep, onAnswerInput }: Blo
     />
   );
 
+  // If the opening H1 already names the flow, keep it in the editor and
+  // put the property summary under it. The two values remain independent.
+  const heading = doc.blocks[0]?.text.match(/^ {0,3}#\s+([^\n]+)$/)?.[1].trim();
+  const titleInBody = Boolean(heading && (!title || heading === title));
+
   return (
     <div ref={containerRef} className="flow-blocks">
+      {!titleInBody && renderProperties?.(false)}
       {doc.blocks.map((block, index) => {
         const kind = blockKind(block.text);
         const editing = editingId === block.id;
@@ -1037,8 +1045,6 @@ export function BlockEditor({ value, onChange, resolveStep, onAnswerInput }: Blo
               segment={{ type: 'step', stepIndex, content: stepBody(block.text), error: binding.error }}
               step={binding.step}
               stepData={binding.stepData}
-              xrayTest={binding.xrayTest}
-              jiraBaseUrl={binding.jiraBaseUrl}
               inputRequest={binding.inputRequest}
               onAnswerInput={onAnswerInput}
               runId={binding.runId}
@@ -1096,6 +1102,7 @@ export function BlockEditor({ value, onChange, resolveStep, onAnswerInput }: Blo
               {renderTools(block, index)}
               {content}
             </div>
+            {index === 0 && titleInBody && renderProperties?.(true)}
           </React.Fragment>
         );
       })}

@@ -320,7 +320,7 @@ export function FolderPage() {
   const LayoutIcon = activeView.type === 'list' ? LayoutList : Table2;
 
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col">
+    <div className="flow-folder flex h-full min-h-0 flex-1 flex-col">
       <FormulasDialog
         open={formulasOpen}
         onOpenChange={setFormulasOpen}
@@ -331,16 +331,16 @@ export function FolderPage() {
       {/* Header */}
       <div className="bg-background/95 sticky top-0 z-20 border-b px-6 py-3 backdrop-blur">
         <div className="flex flex-wrap items-center gap-3">
-          <div className="min-w-0 flex-1">
+          <div className="min-w-40 flex-1">
             <div className="flex items-center gap-2">
-              <Folder className="text-muted-foreground size-4 shrink-0" />
-              <h1 className="truncate text-lg font-bold tracking-tight">{folderName}</h1>
+              <Folder className="text-accent-foreground size-4 shrink-0" />
+              <h1 className="truncate text-lg font-semibold tracking-tight">{folderName}</h1>
               <span className="text-muted-foreground text-sm">
                 {rows.length}{rows.length !== result?.rows.length ? ` of ${result?.rows.length}` : ''} flow
                 {rows.length === 1 ? '' : 's'}
               </span>
             </div>
-            {folder && <p className="text-muted-foreground truncate font-mono text-xs">{folder}</p>}
+            {folder.includes('/') && <p className="text-muted-foreground truncate font-mono text-xs">{folder}</p>}
           </div>
 
           <div className="relative">

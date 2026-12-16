@@ -479,3 +479,194 @@ describe('fetch', () => {
     await expect(git.fetch(repo)).resolves.toEqual({ output: '' });
   });
 });
+
+describe('diff', () => {
+  test('a modified file: HEAD on the left, the disk on the right, last newline kept', async () => {
+    write(repo, 'flows/a.md', '# a\n');
+    await git.commit(repo, 'first');
+    write(repo, 'flows/a.md', '# a\n\nmore\n');
+
+    await expect(git.diff(repo, 'flows/a.md')).resolves.toEqual({
+      path: 'flows/a.md',
+      status: 'modified',
+      from: null,
+      original: '# a\n',
+      modified: '# a\n\nmore\n',
+      binary: false
+    });
+  });
+
+  test('a file HEAD does not have has nothing on the left', async () => {
+    write(repo, 'one.md', '# one');
+    await git.commit(repo, 'first');
+    write(repo, 'flows/new.md', '# new');
+
+    const result = await git.diff(repo, 'flows/new.md');
+
+    expect(result).toMatchObject({ status: 'untracked', original: '', modified: '# new' });
+  });
+
+  test('in a repository with no commits yet, too', async () => {
+    write(repo, 'first.md', '# first');
+
+    await expect(git.diff(repo, 'first.md'))
+      .resolves.toMatchObject({ status: 'untracked', original: '', modified: '# first' });
+  });
+
+  test('a deleted file has nothing on the right', async () => {
+    write(repo, 'gone.md', '# gone');
+    await git.commit(repo, 'first');
+    fs.rmSync(path.join(repo, 'gone.md'));
+
+    await expect(git.diff(repo, 'gone.md'))
+      .resolves.toMatchObject({ status: 'deleted', original: '# gone', modified: '' });
+  });
+
+  test('a rename reads its left side from where it came from', async () => {
+    write(repo, 'old.md', '# moved\n');
+    await git.commit(repo, 'first');
+    await git.run(['mv', 'old.md', 'new.md'], repo);
+    write(repo, 'new.md', '# moved\nand edited\n');
+
+    await expect(git.diff(repo, 'new.md')).resolves.toMatchObject({
+      status: 'renamed',
+      from: 'old.md',
+      original: '# moved\n',
+      modified: '# moved\nand edited\n'
+    });
+  });
+
+  test('below the root, paths are the directory\'s own, in and out', async () => {
+    write(repo, 'context/flows/old.md', '# a\n');
+    await git.commit(repo, 'first');
+    await git.run(['mv', 'context/flows/old.md', 'context/flows/a.md'], repo);
+    write(repo, 'context/flows/a.md', '# a, edited\n');
+
+    await expect(git.diff(path.join(repo, 'context'), 'flows/a.md')).resolves.toEqual({
+      path: 'flows/a.md',
+      status: 'renamed',
+      from: 'flows/old.md',
+      original: '# a\n',
+      modified: '# a, edited\n',
+      binary: false
+    });
+  });
+
+  test('a file with no changes is the same on both sides', async () => {
+    write(repo, 'same.md', '# same');
+    await git.commit(repo, 'first');
+
+    await expect(git.diff(repo, 'same.md'))
+      .resolves.toMatchObject({ status: null, original: '# same', modified: '# same' });
+  });
+
+  test('a binary file is said to be one, and its bytes stay on the server', async () => {
+    fs.writeFileSync(path.join(repo, 'shot.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01]));
+
+    await expect(git.diff(repo, 'shot.png'))
+      .resolves.toMatchObject({ binary: true, original: '', modified: '' });
+  });
+
+  test('a symbolic link reads as where it points, not as what it points at', async () => {
+    write(repo, 'target.md', 'secret');
+    fs.symlinkSync('target.md', path.join(repo, 'link.md'));
+
+    await expect(git.diff(repo, 'link.md')).resolves.toMatchObject({ modified: 'target.md' });
+  });
+
+  test.each([
+    ['../outside.md'],
+    ['flows/../../outside.md'],
+    ['/etc/hosts'],
+    ['.'],
+    ['']
+  ])('refuses %p, which is not a file of the directory', async (filePath) => {
+    await expect(git.diff(repo, filePath)).rejects.toThrow('is not a file of this directory');
+  });
+
+  test('outside a repository it fails like git does', async () => {
+    const plain = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'flows-plain-')));
+    const previous = process.env.GIT_CEILING_DIRECTORIES;
+    process.env.GIT_CEILING_DIRECTORIES = fs.realpathSync(os.tmpdir());
+    write(plain, 'a.md', '# a');
+
+    try {
+      await expect(git.diff(plain, 'a.md')).rejects.toThrow(/not a git repository/i);
+    }
+    finally {
+      process.env.GIT_CEILING_DIRECTORIES = previous;
+      fs.rmSync(plain, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('ignored', () => {
+  test('names the paths .gitignore keeps out, as they were given', async () => {
+    write(repo, '.gitignore', 'node_modules/\n*.log\n/secrets\n');
+    write(repo, 'node_modules/dep/index.js', '');
+    write(repo, 'flows/a.md', '# a');
+    write(repo, 'flows/debug.log', '');
+    write(repo, 'secrets/local.env', 'A=1');
+
+    const ignored = await git.ignored(repo, [
+      'node_modules',
+      'node_modules/dep',
+      'flows',
+      'flows/a.md',
+      'flows/debug.log',
+      'secrets'
+    ]);
+
+    expect([...ignored].sort()).toEqual(['flows/debug.log', 'node_modules', 'node_modules/dep', 'secrets']);
+  });
+
+  test('answers relative to the directory it is asked in', async () => {
+    write(repo, '.gitignore', '*.log\n');
+    write(repo, 'ronsel/flows/debug.log', '');
+
+    const ignored = await git.ignored(path.join(repo, 'ronsel'), ['flows/debug.log', 'flows']);
+
+    expect([...ignored]).toEqual(['flows/debug.log']);
+  });
+
+  test('survives names with spaces and quotes', async () => {
+    write(repo, '.gitignore', '*.tmp\n');
+    write(repo, 'my "draft" file.tmp', '');
+
+    expect([...(await git.ignored(repo, ['my "draft" file.tmp']))]).toEqual(['my "draft" file.tmp']);
+  });
+
+  test('a tracked file is never ignored, whatever the patterns say', async () => {
+    write(repo, 'kept.log', 'x');
+    await git.run(['add', 'kept.log'], repo);
+    write(repo, '.gitignore', '*.log\n');
+
+    expect((await git.ignored(repo, ['kept.log'])).size).toBe(0);
+  });
+
+  test('nothing ignored, and nothing asked, are both an empty answer', async () => {
+    write(repo, 'a.md', '# a');
+
+    expect((await git.ignored(repo, ['a.md'])).size).toBe(0);
+    expect((await git.ignored(repo, [])).size).toBe(0);
+    expect((await git.ignored(repo, [''])).size).toBe(0);
+  });
+
+  test('outside a repository nothing is ignored, and nothing fails', async () => {
+    const plain = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'flows-plain-')));
+    const previous = process.env.GIT_CEILING_DIRECTORIES;
+    process.env.GIT_CEILING_DIRECTORIES = fs.realpathSync(os.tmpdir());
+
+    try {
+      expect((await git.ignored(plain, ['a.md'])).size).toBe(0);
+    }
+    finally {
+      process.env.GIT_CEILING_DIRECTORIES = previous;
+      fs.rmSync(plain, { recursive: true, force: true });
+    }
+  });
+
+  test('a directory that does not exist is not a failure either', async () => {
+    expect((await git.ignored(path.join(repo, 'nowhere'), ['a.md'])).size).toBe(0);
+  });
+});

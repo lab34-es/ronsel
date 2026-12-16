@@ -22,9 +22,7 @@ const EXAMPLES = [
 ];
 
 /**
- * Ask the model to rewrite the open flow. The result is handed back through
- * `onApply` as an unsaved change, so nothing is written to disk until the
- * user reviews it and hits Save.
+ * Apply the rewrite through the same undo and autosave path as manual edits.
  */
 export function AiEditDialog({ open, onOpenChange, content, onApply }) {
   const { openTab } = useWorkspace();
@@ -67,11 +65,10 @@ export function AiEditDialog({ open, onOpenChange, content, onApply }) {
       <DialogContent>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Sparkles className="size-4" /> Edit with AI
+            <Sparkles className="text-accent-foreground size-4" /> Edit with AI
           </DialogTitle>
           <DialogDescription>
-            Describe the change. The whole document is rewritten and left unsaved,
-            so you can review it before saving.
+            Describe the change. Ronsel rewrites and autosaves the flow. You can undo the edit.
           </DialogDescription>
         </DialogHeader>
 
@@ -94,7 +91,7 @@ export function AiEditDialog({ open, onOpenChange, content, onApply }) {
                 type="button"
                 disabled={busy}
                 onClick={() => setPrompt(example)}
-                className="text-muted-foreground hover:bg-accent hover:text-accent-foreground rounded-full border px-2 py-0.5 text-xs disabled:opacity-50"
+                className="text-muted-foreground hover:bg-accent hover:text-accent-foreground rounded-md border px-2 py-1 text-left text-xs disabled:opacity-50"
               >
                 {example}
               </button>

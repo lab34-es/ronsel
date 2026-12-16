@@ -1,6 +1,6 @@
 import React from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
-import { CloudUpload, Palette, Sparkles, Ticket } from 'lucide-react';
+import { Palette, Sparkles } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 
@@ -10,18 +10,6 @@ const SECTIONS = [
     label: 'AI',
     description: 'Provider, model and keys',
     icon: Sparkles,
-  },
-  {
-    to: '/settings/xray',
-    label: 'Xray',
-    description: 'Jira integration',
-    icon: Ticket,
-  },
-  {
-    to: '/settings/sharepoint',
-    label: 'SharePoint',
-    description: 'Where reports are uploaded',
-    icon: CloudUpload,
   },
   {
     to: '/settings/ui',

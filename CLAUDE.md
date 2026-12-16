@@ -158,8 +158,8 @@ version here, and a release here never republishes the site.
 
 The one thing that couples them is the address. `DOCS` in
 `frontend/src/components/shared/TopBar.tsx` is where the **Help** button goes;
-if the site ever moves off `ronsel.lab34.es`, that constant and the outbound
-links in `AppSidebar.tsx` are what have to follow it.
+if the site ever moves off `ronsel.lab34.es`, that constant is what has to
+follow it.
 
 ### When a release goes wrong
 

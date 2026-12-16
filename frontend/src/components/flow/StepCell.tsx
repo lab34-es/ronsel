@@ -1,21 +1,12 @@
-import React from 'react';
+import React, { useContext, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, ChevronRight } from 'lucide-react';
 
-import { Badge } from '@/components/ui/badge';
+import { StepVisibility } from '@/context/StepVisibility';
 import { Switch } from '@/components/ui/switch';
 import CodeBlock from '@/components/shared/CodeBlock';
 import ExecutionOutput from '@/components/flow/ExecutionOutput';
-import XrayChip from '@/components/flow/XrayChip';
 import { cn } from '@/lib/utils';
-
-const STATUS_BORDERS = {
-  running: 'border-l-info',
-  passed: 'border-l-success',
-  failed: 'border-l-destructive',
-  error: 'border-l-destructive',
-  skipped: 'border-l-muted-foreground/40',
-};
 
 /**
  * A notebook cell for a ```step block: the step definition (YAML) with its
@@ -32,8 +23,6 @@ export function StepCell({
   segment,
   step,
   stepData,
-  xrayTest,
-  jiraBaseUrl,
   inputRequest = null,
   onAnswerInput = null,
   runId = null,
@@ -44,59 +33,50 @@ export function StepCell({
 }: any) {
   const application = step?.application;
   const method = step?.method;
-  const executionStatus = stepData?.execution?.status;
+  const visibility = useContext(StepVisibility);
+  const [collapsed, setCollapsed] = useState(false);
+  const number = segment.stepIndex + 1;
+  const expanded = Boolean(sourceEditor) || !(visibility?.hidden.has(segment.stepIndex) ?? collapsed);
+  const toggle = () => {
+    if (visibility) visibility.toggle(segment.stepIndex);
+    else setCollapsed(!collapsed);
+  };
 
   return (
     <div
       data-role="step-cell"
-      data-enabled={enabled ? 'true' : 'false'}
-      className={cn(
-        'my-4 overflow-hidden rounded-lg border border-l-4 bg-card shadow-sm',
-        STATUS_BORDERS[executionStatus] || 'border-l-border',
-        !enabled && 'border-dashed border-l-muted-foreground/40'
-      )}
+      data-step={segment.stepIndex}
+      data-enabled={enabled}
+      data-status={stepData?.execution?.status}
+      className="step-cell"
     >
-      {/* Cell header */}
-      <div className="flex flex-wrap items-center gap-2 border-b bg-muted/40 px-4 py-2">
-        <Badge variant="outline" className="font-mono text-[10px]">
-          step {segment.stepIndex + 1}
-        </Badge>
-        {application ? (
-          <span className="font-mono text-xs">
-            <Link className="text-info hover:underline" to={`/applications/${encodeURIComponent(application)}`}>
-              {application}
-            </Link>
+      <div className="step-header">
+        <button type="button" className="step-disclosure" onClick={toggle} aria-expanded={expanded}
+          aria-label={`${expanded ? 'Collapse' : 'Expand'} step ${number}`}>
+          <ChevronRight className="size-4" />
+          <span>Step {number}</span>
+        </button>
+        {application && (
+          <span className="step-method">
+            <Link to={`/applications/${encodeURIComponent(application)}`}>{application}</Link>
             {method && (
               <>
-                <span className="text-muted-foreground"> · </span>
-                <Link
-                  className="text-info hover:underline"
-                  to={`/applications/${encodeURIComponent(application)}?method=${encodeURIComponent(method)}`}
-                >
+                <span aria-hidden="true">/</span>
+                <Link to={`/applications/${encodeURIComponent(application)}?method=${encodeURIComponent(method)}`}>
                   {method}
                 </Link>
               </>
             )}
           </span>
-        ) : (
-          !segment.error && <span className="text-muted-foreground text-xs">step</span>
         )}
         {step?.description && (
-          <span className="text-muted-foreground truncate text-xs">— {step.description}</span>
-        )}
-        {step?.testKey && (
-          <XrayChip
-            testKey={step.testKey}
-            test={xrayTest}
-            jiraBaseUrl={jiraBaseUrl}
-            compact
-          />
+          <span title={step.description} className="step-description">{step.description}</span>
         )}
 
         {/* The step's own switch, in the corner of its header */}
         <div className="ml-auto flex items-center gap-2">
           {!enabled && (
-            <span className="text-muted-foreground text-[10px] uppercase tracking-wide">disabled</span>
+            <span className="text-muted-foreground text-xs">disabled</span>
           )}
           {onToggleEnabled && (
             <Switch
@@ -111,16 +91,16 @@ export function StepCell({
 
       {/* Step definition (YAML) — highlighted, or its own source while edited.
           A step that is off is dimmed, the way a disabled control is */}
-      {sourceEditor ? (
-        <div className="bg-muted/30 px-4 py-3">{sourceEditor}</div>
+      {expanded && (sourceEditor ? (
+        <div className="step-source px-4 py-2">{sourceEditor}</div>
       ) : (
         <div
           onClick={onSourceClick || undefined}
           className={cn(onSourceClick && 'cursor-text', !enabled && 'opacity-50')}
         >
-          <CodeBlock code={segment.content} language="yaml" className="rounded-none border-0" />
+          <CodeBlock code={segment.content} language="yaml" className="step-source rounded-none border-0" />
         </div>
-      )}
+      ))}
 
       {/* Invalid step YAML */}
       {segment.error && (

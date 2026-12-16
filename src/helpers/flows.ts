@@ -56,22 +56,6 @@ const titleFromFileName = (fileName) => {
 };
 
 /**
- * The flow-level Xray link, out of the frontmatter "xray" block.
- * Only a trimmed, non-empty testKey makes it through: anything else is as
- * good as no link at all.
- * @param {*} source - Whatever the "xray" key holds in the file
- * @returns {Object|null} { testKey } or null
- */
-const flowXray = (source) => {
-  if (!source || typeof source !== 'object' || Array.isArray(source)) {
-    return null;
-  }
-
-  const testKey = String(source.testKey || '').trim();
-  return testKey ? { testKey } : null;
-};
-
-/**
  * Parse raw flow content into a normalized structure shared by the API and
  * the UI: { title, description, properties, segments, steps, errors }
  *
@@ -89,7 +73,6 @@ const parseValue = (value) => {
     title: parsed.title,
     description: parsed.description,
     version: parsed.version,
-    xray: flowXray(parsed.xray),
     // The frontmatter as written, so the UI can render it as a property
     // list and the folder views can filter and sort on it
     properties: parsed.meta,

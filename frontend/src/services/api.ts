@@ -21,10 +21,6 @@ const AI_TIMEOUT = 240000;
 // the credential helper before that.
 const GIT_TIMEOUT = 120000;
 
-// Testing the SharePoint credentials signs in with Microsoft and then walks
-// the site and its libraries: three round trips to another continent.
-const SHAREPOINT_TIMEOUT = 90000;
-
 // API methods
 export const flowsApi = {
   list: () => api.get('/api/flows'),
@@ -119,6 +115,30 @@ export const contextApi = {
   checkout: (branch, options = {}) =>
     api.post('/api/context/git/checkout', { branch, ...options }, { timeout: GIT_TIMEOUT }),
   fetch: () => api.post('/api/context/git/fetch', {}, { timeout: GIT_TIMEOUT }),
+  // One changed file against HEAD: { path, status, from, original, modified, binary }
+  diff: (path) => api.get('/api/context/git/diff', { params: { path } }),
+};
+
+// The context directory as a folder: every file and directory in it, whatever
+// it is for. Paths are relative to the context directory, forward slashes.
+export const filesApi = {
+  // What is directly inside each directory: { directories: { [path]: entries } }.
+  // The explorer asks for every folder it has open in one go.
+  list: (paths: string[] = ['']) => {
+    const query = new URLSearchParams();
+    paths.forEach((path) => query.append('path', path));
+    return api.get(`/api/context/files?${query}`);
+  },
+  // { path, size, content, binary, tooLarge }
+  read: (path: string) => api.get('/api/context/files/content', { params: { path } }),
+  save: (path: string, content: string) => api.put('/api/context/files/content', { path, content }),
+  // Fails with a 409 when the path is taken
+  create: (path: string, type: 'file' | 'folder', content = '') =>
+    api.post('/api/context/files', { path, type, content }),
+  rename: (from: string, to: string) => api.post('/api/context/files/rename', { from, to }),
+  // Answers with the path of the copy
+  duplicate: (path: string) => api.post('/api/context/files/duplicate', { path }),
+  remove: (path: string) => api.delete('/api/context/files', { params: { path } }),
 };
 
 export const environmentApi = {
@@ -152,27 +172,6 @@ export const settingsApi = {
     api.post('/api/settings/ai/test', { provider }, { timeout: AI_TIMEOUT }),
   listAIModels: (provider) =>
     api.get(`/api/settings/ai/models/${encodeURIComponent(provider)}`),
-  getJira: () => api.get('/api/settings/jira'),
-  saveJira: (settings) => api.put('/api/settings/jira', settings),
-  testJira: () => api.post('/api/settings/jira/test'),
-  // The pull answers as soon as it starts; its progress arrives over the
-  // socket as "xraypull:update", and getJiraPull() is the fallback for a UI
-  // that opened halfway through
-  pullJira: () => api.post('/api/settings/jira/pull'),
-  getJiraPull: () => api.get('/api/settings/jira/pull'),
-  cancelJiraPull: () => api.delete('/api/settings/jira/pull'),
-  getSharepoint: () => api.get('/api/settings/sharepoint'),
-  saveSharepoint: (settings) => api.put('/api/settings/sharepoint', settings),
-  // Signs in and resolves the site and library for real: give it the room a
-  // round trip to Microsoft needs
-  testSharepoint: () => api.post('/api/settings/sharepoint/test', {}, { timeout: SHAREPOINT_TIMEOUT }),
-};
-
-export const jiraApi = {
-  // Xray data for the tests a flow points at. The backend caches every key
-  // for the life of the process, so this is cheap after the first call.
-  getTests: (keys) =>
-    api.get(`/api/jira/tests?keys=${encodeURIComponent(keys.join(','))}`),
 };
 
 export default api;

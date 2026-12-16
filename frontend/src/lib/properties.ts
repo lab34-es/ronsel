@@ -52,8 +52,8 @@ function humanize(part) {
  * The label a column falls back to when views.yaml gives it no displayName.
  *
  * A field of an embedded frontmatter object reads as its whole path, so
- * `note.xray.testKey` is "Xray Test Key" — which still tells apart the two
- * "testKey" columns a document can have.
+ * `note.audit.signedOffBy` is "Audit Signed Off By" — which still tells apart
+ * the two "signedOffBy" columns a document can have.
  *
  * @param {string} id
  * @returns {string}

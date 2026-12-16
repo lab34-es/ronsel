@@ -6,117 +6,96 @@
 @import "@fontsource/ibm-plex-mono/400.css";
 @import "@fontsource/ibm-plex-mono/500.css";
 
+@import "@fontsource/ibm-plex-sans/600.css";
+@import "@fontsource/ibm-plex-sans/700.css";
+@import "./notebook.css";
+
 @custom-variant dark (&:is(.dark *));
 
-/* lab34 brand: bone ground, ink type, brass as stroke (rules, rings,
-   underlines — never a fill), grey for secondary text, carbon for dark
-   panels. IBM Plex Sans reads, IBM Plex Mono is anything that speaks as
-   data. Medium 500 is the heaviest weight anywhere. */
+/* Keep text accents independent from filled controls in both themes. */
 :root {
-  --radius: 0.3125rem;
-  --bone: #f3f2f2;
-  --ink: #201f1d;
-  --brass: #b68235;
-  --brass-text: #7d5411;
-  --carbon: #2d2b2b;
-
-  --background: #f3f2f2;
-  --foreground: #201f1d;
-  --card: #ffffff;
-  --card-foreground: #201f1d;
-  --popover: #ffffff;
-  --popover-foreground: #201f1d;
-  --primary: #201f1d;
-  --primary-foreground: #f3f2f2;
-  --secondary: rgba(32, 31, 29, 0.06);
-  --secondary-foreground: #201f1d;
-  --muted: rgba(32, 31, 29, 0.05);
-  --muted-foreground: #7e7a7a;
-  --accent: rgba(32, 31, 29, 0.06);
-  --accent-foreground: #201f1d;
-  --destructive: #a63d33;
-  --destructive-foreground: #f3f2f2;
-  --border: rgba(32, 31, 29, 0.16);
-  --input: rgba(32, 31, 29, 0.16);
-  --ring: #b68235;
-  --success: #3e7a4e;
-  --warning: #7d5411;
-  --warning-foreground: #f3f2f2;
-  --info: #3a6ea5;
-  --sidebar: #edebeb;
-  --sidebar-foreground: #201f1d;
-  --sidebar-primary: #201f1d;
-  --sidebar-primary-foreground: #f3f2f2;
-  --sidebar-accent: rgba(32, 31, 29, 0.07);
-  --sidebar-accent-foreground: #201f1d;
-  --sidebar-border: rgba(32, 31, 29, 0.12);
-  --sidebar-ring: #b68235;
-
-  --code-string: #3e7a4e;
-  --code-keyword: #7d5411;
-  --code-number: #8a5a2a;
-  --code-comment: #9b9797;
-  --code-property: #3a6ea5;
-  --code-punctuation: #5c5856;
-
-  /* Markdown callouts; the other four reuse info/success/warning/destructive. */
-  --callout-important: #6b4fa8;
+  --radius: 0.5rem;
+  --background: #fff;
+  --foreground: #101f39;
+  --prose: #304059;
+  --card: var(--background);
+  --card-foreground: var(--foreground);
+  --popover: #fff;
+  --popover-foreground: var(--foreground);
+  --primary: #5428ef;
+  --primary-foreground: #fff;
+  --secondary: #eef0f7;
+  --secondary-foreground: #41506a;
+  --muted: #f1f3f8;
+  --muted-foreground: #61708a;
+  --accent: #efedff;
+  --accent-foreground: #5024d8;
+  --destructive: #be374c;
+  --destructive-foreground: #fff;
+  --border: #e1e5ef;
+  --input: #d3d9e7;
+  --ring: #704aff;
+  --success: #087954;
+  --warning: #965409;
+  --warning-foreground: #fff;
+  --info: #235db9;
+  --sidebar: #f6f7fb;
+  --sidebar-foreground: #35435c;
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: #eae6ff;
+  --sidebar-accent-foreground: #4a21d8;
+  --sidebar-border: #e0e4ef;
+  --sidebar-ring: var(--ring);
+  --code-surface: #f7f9fd;
+  --code-string: #00705c;
+  --code-keyword: #5932b6;
+  --code-number: #a64c14;
+  --code-comment: #65728b;
+  --code-property: #2655ad;
+  --code-punctuation: #66748c;
+  --callout-important: var(--accent-foreground);
 }
 
 .dark {
-  --brass-text: #c99a55;
-
-  --background: #201f1d;
-  --foreground: #f3f2f2;
-  --card: #292827;
-  --card-foreground: #f3f2f2;
-  --popover: #292827;
-  --popover-foreground: #f3f2f2;
-  --primary: #f3f2f2;
-  --primary-foreground: #201f1d;
-  --secondary: rgba(243, 242, 242, 0.08);
-  --secondary-foreground: #f3f2f2;
-  --muted: rgba(243, 242, 242, 0.06);
-  --muted-foreground: #a5a1a0;
-  --accent: rgba(243, 242, 242, 0.08);
-  --accent-foreground: #f3f2f2;
-  --destructive: #d98a80;
-  --destructive-foreground: #201f1d;
-  --border: rgba(243, 242, 242, 0.14);
-  --input: rgba(243, 242, 242, 0.16);
-  --ring: #c99a55;
-  --success: #7cbe8d;
-  --warning: #c99a55;
-  --warning-foreground: #201f1d;
-  --info: #7fa9d6;
-  --sidebar: #2d2b2b;
-  --sidebar-foreground: #f3f2f2;
-  --sidebar-primary: #f3f2f2;
-  --sidebar-primary-foreground: #201f1d;
-  --sidebar-accent: rgba(243, 242, 242, 0.07);
-  --sidebar-accent-foreground: #f3f2f2;
-  --sidebar-border: rgba(243, 242, 242, 0.1);
-  --sidebar-ring: #c99a55;
-
-  --code-string: #7cbe8d;
-  --code-keyword: #c99a55;
-  --code-number: #d0a06a;
-  --code-comment: #8f8b8a;
-  --code-property: #7fa9d6;
-  --code-punctuation: #b5b1af;
-
-  --callout-important: #a892d9;
+  --background: #101522;
+  --foreground: #eff3ff;
+  --prose: #d4dced;
+  --card: #161d2f;
+  --popover: #192136;
+  --primary: #7046f5;
+  --secondary: #242d42;
+  --secondary-foreground: #d5dff2;
+  --muted: #20293c;
+  --muted-foreground: #a3afc7;
+  --accent: #2a254d;
+  --accent-foreground: #b7a4ff;
+  --destructive: #ff8f9b;
+  --destructive-foreground: #240913;
+  --border: #2b354d;
+  --input: #394560;
+  --ring: #a48aff;
+  --success: #61d9ad;
+  --warning: #ffbf78;
+  --warning-foreground: #311809;
+  --info: #88b9ff;
+  --sidebar: #141b2c;
+  --sidebar-foreground: #d0daec;
+  --sidebar-accent: #302959;
+  --sidebar-accent-foreground: #cabaff;
+  --sidebar-border: #293149;
+  --code-surface: #141c2c;
+  --code-string: #72dfc4;
+  --code-keyword: #c4a0ff;
+  --code-number: #ffb78d;
+  --code-comment: #929fbb;
+  --code-property: #8fbfff;
+  --code-punctuation: #a1afc8;
 }
 
 @theme inline {
   --font-sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  /* Medium 500 is the heaviest weight the brand uses — no bold anywhere. */
-  --font-weight-semibold: 500;
-  --font-weight-bold: 500;
-  --color-brass: var(--brass);
-  --color-brass-text: var(--brass-text);
-  --color-carbon: var(--carbon);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -167,41 +146,43 @@
 /* Markdown content (READMEs, flow prose)                              */
 /* ------------------------------------------------------------------ */
 
-.markdown-body {
-  @apply text-sm leading-relaxed text-foreground;
+.markdown-body,
+.flow-block-source {
+  color: var(--prose);
+  font-size: 0.875rem;
+  line-height: 1.625;
+  overflow-wrap: anywhere;
+}
+.markdown-body :is(p, ul, ol, blockquote) {
+  max-width: 74ch;
 }
 .markdown-body > * + * {
-  @apply mt-3;
+  margin-block-start: 0.85em;
 }
-.markdown-body h1 {
-  @apply text-2xl font-bold tracking-tight mt-6 first:mt-0 border-b pb-2;
+.markdown-body :is(h1,h2,h3,h4,h5,h6) {
+  color: var(--foreground);
+  font-weight: 600;
+  letter-spacing: -0.024em;
+  line-height: 1.3;
+  text-wrap: pretty;
 }
-.markdown-body h2 {
-  @apply text-xl font-semibold tracking-tight mt-6 first:mt-0;
+.markdown-body :is(h1,h2,h3,h4,h5,h6):not(:first-child) {
+  margin-top: 1.5em;
 }
-.markdown-body h3 {
-  @apply text-lg font-semibold tracking-tight mt-4;
-}
-.markdown-body h4 {
-  @apply text-base font-semibold mt-3;
-}
-.markdown-body p {
-  @apply text-sm;
-}
-/* Links carry the accent as a stroke: deep-brass text over a brass rule. */
+.markdown-body h1 { font-size: 1.5rem; }
+.markdown-body h2 { font-size: 1.25rem; }
+.markdown-body h3 { font-size: 1.125rem; }
+.markdown-body h4 { font-size: 1rem; }
+.markdown-body strong { color: var(--foreground); font-weight: 600; }
 .markdown-body a {
-  @apply text-brass-text underline underline-offset-4 decoration-brass/60 hover:decoration-brass;
+  @apply text-accent-foreground underline underline-offset-4 decoration-ring/45 hover:decoration-ring;
 }
-.markdown-body ul {
-  @apply list-disc pl-6 space-y-1;
-}
-.markdown-body ol {
-  @apply list-decimal pl-6 space-y-1;
-}
+.markdown-body ul { @apply list-disc pl-6 space-y-1; }
+.markdown-body ol { @apply list-decimal pl-6 space-y-1; }
+.markdown-body li::marker { color: var(--muted-foreground); }
 .markdown-body blockquote {
-  @apply border-l-4 pl-4 italic text-muted-foreground;
+  @apply border-l-[3px] border-ring/50 pl-4 text-muted-foreground;
 }
-
 /* GitHub-style callouts: `> [!NOTE]`, `> [!WARNING]`, … (see lib/remark-callouts). */
 .markdown-callout {
   --callout-accent: var(--info);
@@ -234,7 +215,7 @@
   --callout-accent: var(--destructive);
 }
 .markdown-body code {
-  @apply font-mono text-[0.8rem] bg-muted px-1.5 py-0.5 rounded;
+  @apply font-mono text-[0.9em] bg-muted text-foreground px-1.5 py-0.5 rounded-md;
 }
 .markdown-body pre {
   @apply bg-muted/60 border rounded-lg p-3 overflow-x-auto;
@@ -243,7 +224,8 @@
   @apply bg-transparent p-0 text-[0.8rem] leading-relaxed;
 }
 .markdown-body table {
-  @apply w-full text-sm border-collapse overflow-hidden;
+  @apply w-full text-sm border-collapse;
+  overflow-wrap: normal;
 }
 .markdown-body th {
   @apply border px-3 py-1.5 text-left font-semibold bg-muted/60;
@@ -264,6 +246,10 @@
 
 .flow-blocks {
   @apply flex flex-col;
+}
+.flow-block[data-block-kind="heading"] {
+  padding-top: 0.875rem;
+  padding-bottom: 0.125rem;
 }
 /* Blocks bleed one step into the gutter so the hover and the selection
    ring read as bands of the page rather than as boxes around the text.
@@ -287,14 +273,16 @@
   @apply cursor-text py-1;
 }
 .flow-block-source {
-  @apply block w-full resize-none overflow-hidden border-0 bg-transparent p-0 py-1 text-sm leading-relaxed text-foreground outline-none;
+  @apply block w-full resize-none overflow-hidden border-0 bg-transparent p-0 py-1 outline-none;
   field-sizing: content;
 }
 .flow-block-source:focus {
   @apply outline-none ring-0;
 }
 .flow-block-source-mono {
-  @apply font-mono text-[0.8rem];
+  @apply font-mono text-[0.8rem] leading-relaxed;
+  white-space: pre;
+  overflow-x: auto;
 }
 /* The line between two blocks. Two steps in a row leave nothing to click on
    between them, so the gutter itself becomes the place to write: it takes no

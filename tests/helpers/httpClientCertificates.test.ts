@@ -1,8 +1,7 @@
 // `skipCertCheck`, on the wire: the real httpClient and the real axios against
 // real HTTPS servers whose certificate nobody signed. What is at stake is not
-// so much the request that skips the check as every other one: the Jira and
-// SharePoint clients send credentials from this same process, with a plain
-// axios, while flows run.
+// so much the request that skips the check as every other one: whatever else
+// this process sends while flows run, credentials included.
 
 import http from 'http';
 import http2 from 'http2';

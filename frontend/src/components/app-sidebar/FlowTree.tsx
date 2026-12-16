@@ -3,6 +3,7 @@ import {
   ChevronRight,
   FileText,
   Folder,
+  FolderOpen,
   FolderPlus,
   MoreHorizontal,
   FilePlus2,
@@ -40,9 +41,16 @@ import { cn } from '@/lib/utils';
 function FolderNode({ node, onAction, children }) {
   const { openTab } = useWorkspace();
   const location = useActiveLocation();
-  // folders start collapsed: the tree opens as a short list of top-level
-  // folders instead of every flow in the repository at once
-  const [open, setOpen] = React.useState(false);
+  // Reveal the current file when arriving via a deep link or another tab.
+  const path = (location.searchParams.get('path') || '').replaceAll('\\', '/');
+  const folder = node.relativePath + '/';
+  const containsFile = location.pathname === '/flows/view' &&
+    (path.startsWith(folder) || path.includes('/' + folder));
+  const [open, setOpen] = React.useState(containsFile);
+  React.useEffect(() => {
+    if (containsFile) setOpen(true);
+  }, [containsFile, path]);
+  const FolderIcon = open ? FolderOpen : Folder;
 
   const isActive = location.pathname === '/flows/folder' &&
     location.searchParams.get('path') === node.relativePath;
@@ -68,7 +76,7 @@ function FolderNode({ node, onAction, children }) {
             onClick={() => openTab(folderUrl(node.relativePath))}
             title={`Open ${node.relativePath} as a table`}
           >
-            <Folder className="text-muted-foreground" />
+            <FolderIcon className={open ? "text-accent-foreground" : "text-muted-foreground"} />
             <span>{node.name}</span>
           </SidebarMenuButton>
         </div>
@@ -132,8 +140,11 @@ function FlowNode({ node, onAction }) {
         onClick={() => openTab(url)}
         title={node.relativePath}
       >
-        <StatusDot status={status} />
-        <FileText className="text-muted-foreground" />
+        {status === 'standby' ? (
+          <FileText className={isActive ? 'text-accent-foreground' : 'text-muted-foreground'} />
+        ) : (
+          <span className="grid size-4 shrink-0 place-items-center"><StatusDot status={status} /></span>
+        )}
         <span>{node.title || node.name}</span>
       </SidebarMenuButton>
 

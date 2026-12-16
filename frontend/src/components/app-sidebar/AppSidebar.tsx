@@ -1,20 +1,22 @@
 import React, { useRef, useState } from 'react';
 import {
   AppWindow,
-  ArrowUpRight,
   FilePlus2,
+  Files,
   FolderPlus,
+  FolderTree,
+  GitBranch,
   MoreHorizontal,
   Pencil,
   Plus,
   RefreshCw,
   Upload,
-  Workflow,
 } from 'lucide-react';
 
 import {
   Sidebar,
   SidebarContent,
+  SidebarFooter,
   SidebarGroup,
   SidebarGroupAction,
   SidebarGroupContent,
@@ -38,21 +40,69 @@ import { Skeleton } from '@/components/ui/skeleton';
 import FlowTree from '@/components/app-sidebar/FlowTree';
 import FlowDialogs from '@/components/app-sidebar/FlowDialogs';
 import ApplicationDialogs from '@/components/app-sidebar/ApplicationDialogs';
+import FilesPanel from '@/components/app-sidebar/FilesPanel';
+import GitPanel from '@/components/app-sidebar/GitPanel';
+import Brand from '@/components/shared/Brand';
 import StatusDot from '@/components/shared/StatusDot';
 import { useAppState } from '@/context/AppStateContext';
 import { flowsApi } from '@/services/api';
 import { folderUrl } from '@/lib/flows';
 import { dotStatus, runLabel, runScore, testRunUrl } from '@/lib/testRuns';
 import { useActiveLocation, useWorkspace } from '@/workspace/WorkspaceContext';
+import { cn } from '@/lib/utils';
 
-// The sidebar shows the freshest runs; the Test runs page has them all
+// The sidebar starts with the freshest runs and brings this many more each
+// time it is asked to; the Test runs page has them all at once
 const SIDEBAR_RUNS = 10;
+
+// The sidebar has three views, and the buttons at its foot switch between
+// them: 'standard' is what the context means -- flows, test runs,
+// applications --, 'explorer' is the Files view, the context as the folder it
+// is, and 'git' is what git makes of it. Which one is showing is per person,
+// per machine, so it is remembered in the browser.
+//
+// The Files view is not stored as 'files': that is what the standard view
+// was called when there were two, and a browser that remembers it means that
+// one. Anything not recognised is the standard view.
+type SidebarView = 'standard' | 'explorer' | 'git';
+const VIEW_STORAGE_KEY = 'ronsel:sidebar-view';
+const storedView = (): SidebarView => {
+  const stored = localStorage.getItem(VIEW_STORAGE_KEY);
+  return stored === 'git' || stored === 'explorer' ? stored : 'standard';
+};
+
+/** One of the buttons at the foot of the sidebar; pressed while its view shows. */
+function ViewButton({ pressed, className, ...props }: React.ComponentProps<'button'> & { pressed: boolean }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      className={cn(
+        'text-sidebar-foreground/70 ring-sidebar-ring relative flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md outline-hidden focus-visible:ring-2 [&>svg]:size-4',
+        'hover:bg-secondary hover:text-foreground',
+        'aria-pressed:bg-sidebar-accent aria-pressed:text-sidebar-accent-foreground',
+        className
+      )}
+      {...props}
+    />
+  );
+}
 
 export function AppSidebar() {
   const { openTab } = useWorkspace();
   const location = useActiveLocation();
-  const { tree, treeLoading, refreshTree, applications, applicationsLoading, testRuns } = useAppState();
+  const { tree, treeLoading, refreshTree, applications, applicationsLoading, testRuns, contextInfo } = useAppState();
 
+  const [view, setView] = useState(storedView);
+  const showView = (next: SidebarView) => {
+    setView(next);
+    localStorage.setItem(VIEW_STORAGE_KEY, next);
+  };
+
+  const git = contextInfo?.git;
+  const changes = (git?.changes || []).filter(change => change.contextPath).length;
+
+  const [shownRuns, setShownRuns] = useState(SIDEBAR_RUNS);
   const [action, setAction] = useState<any>(null);
   const [applicationAction, setApplicationAction] = useState<any>(null);
   const uploadInputRef = useRef<any>(null);
@@ -97,60 +147,18 @@ export function AppSidebar() {
 
   return (
     <Sidebar>
-      <SidebarHeader>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton size="lg" onClick={() => openTab('/')}>
-              {/* The tool's own mark: ink panel, bone stroke, brand radius. */}
-              <div className="bg-sidebar-primary text-sidebar-primary-foreground flex aspect-square size-8 items-center justify-center rounded-md">
-                <Workflow className="size-4" />
-              </div>
-              <div className="grid flex-1 text-left leading-tight">
-                {/* The name: Medium 500, all lowercase. */}
-                <span className="flex items-baseline gap-1.5 truncate font-mono text-sm tracking-[-0.04em]">
-                  <span className="truncate">
-                    <span className="font-medium">ronsel</span>
-                  </span>
-                  {/* Which release this is, baked in at build time from the
-                      package's version (see `define` in vite.config.ts). */}
-                  <span className="text-muted-foreground text-[0.625rem] font-normal tracking-normal">
-                    v{__APP_VERSION__}
-                  </span>
-                </span>
-                <span className="text-muted-foreground truncate text-xs">E2E flow testing</span>
-              </div>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
-
-        {/* Anchors cannot live inside the menu button above (it is itself a
-            button), so the two outbound links sit on their own row. */}
-        <div className="text-muted-foreground flex items-center gap-2 px-2 text-xs group-data-[collapsible=icon]:hidden">
-          <a
-            href="https://ronsel.lab34.es"
-            target="_blank"
-            rel="noreferrer"
-            className="hover:text-sidebar-accent-foreground inline-flex items-center gap-1 underline-offset-4 hover:underline"
-          >
-            Website
-            <ArrowUpRight className="size-3" />
-          </a>
-          <span aria-hidden="true" className="opacity-40">
-            ·
-          </span>
-          <a
-            href="https://lab34.es"
-            target="_blank"
-            rel="noreferrer"
-            className="hover:text-sidebar-accent-foreground inline-flex items-center gap-1 underline-offset-4 hover:underline"
-          >
-            lab34
-            <ArrowUpRight className="size-3" />
-          </a>
-        </div>
+      <SidebarHeader className="gap-2 px-3 pb-1 pt-3">
+        <button type="button" className="flex items-center justify-between gap-2 px-1 py-1"
+          onClick={() => openTab('/')} title="Open home" aria-label="Ronsel home">
+          <Brand />
+          <span className="text-muted-foreground text-xs tabular-nums">v{__APP_VERSION__}</span>
+        </button>
       </SidebarHeader>
 
-      <SidebarContent>
+      {/* Every view stays mounted and the ones not showing are only hidden:
+          the folders someone opened in a tree, and the commit message they
+          were writing, are still there when they come back. */}
+      <SidebarContent className={cn(view !== 'standard' && 'hidden')}>
         {/* ------------------------------ Flows ------------------------------ */}
         <SidebarGroup>
           {/* The label opens the whole flows directory as a table, the same
@@ -218,7 +226,7 @@ export function AppSidebar() {
               </div>
             ) : (
               <SidebarMenu>
-                {testRuns.slice(0, SIDEBAR_RUNS).map((run) => (
+                {testRuns.slice(0, shownRuns).map((run) => (
                   <SidebarMenuItem key={run.id}>
                     <SidebarMenuButton
                       isActive={location.pathname.startsWith(testRunUrl(run.id))}
@@ -238,6 +246,15 @@ export function AppSidebar() {
                     <SidebarMenuBadge>{runScore(run)}</SidebarMenuBadge>
                   </SidebarMenuItem>
                 ))}
+                {/* Each click brings the next ten, for as long as there are any */}
+                {testRuns.length > shownRuns && (
+                  <SidebarMenuItem>
+                    <SidebarMenuButton size="sm" className="text-muted-foreground"
+                      onClick={() => setShownRuns(shownRuns + SIDEBAR_RUNS)}>
+                      Show more runs
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                )}
               </SidebarMenu>
             )}
           </SidebarGroupContent>
@@ -315,6 +332,42 @@ export function AppSidebar() {
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
+
+      <FilesPanel active={view === 'explorer'} />
+
+      <GitPanel active={view === 'git'} />
+
+      {/* ------------------------- View switcher ------------------------- */}
+      <SidebarFooter className="border-sidebar-border flex-row items-center gap-1 border-t px-3.5 py-1.5">
+        <ViewButton
+          pressed={view === 'standard'}
+          onClick={() => showView('standard')}
+          title="Flows, test runs and applications"
+        >
+          <FolderTree /><span className="sr-only">Flows, test runs and applications</span>
+        </ViewButton>
+        <ViewButton
+          pressed={view === 'explorer'}
+          onClick={() => showView('explorer')}
+          title="Files: every file of the context directory"
+        >
+          <Files /><span className="sr-only">Files</span>
+        </ViewButton>
+        <ViewButton
+          pressed={view === 'git'}
+          onClick={() => showView('git')}
+          title={git
+            ? `Git: ${changes} change${changes === 1 ? '' : 's'} on ${git.branch}`
+            : 'Git: this folder is not a git repository'}
+        >
+          <GitBranch /><span className="sr-only">Git</span>
+          {/* A dot rather than a count: the exact number is one click away,
+              at the top of the view this opens */}
+          {changes > 0 && (
+            <span className="bg-warning absolute top-0.5 right-0.5 size-1.5 rounded-full" />
+          )}
+        </ViewButton>
+      </SidebarFooter>
 
       <SidebarRail />
 

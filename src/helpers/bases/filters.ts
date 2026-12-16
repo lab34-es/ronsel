@@ -97,8 +97,8 @@ const VALUE_TYPES: PropertyType[] = ['text', 'number', 'checkbox', 'date', 'list
  * Read a frontmatter property by its path.
  *
  * A key that literally holds a dot wins, so a document that really does have
- * a "xray.testKey" key keeps working; otherwise the path is walked, which is
- * what turns an embedded object into the `note.xray.testKey` property.
+ * an "audit.status" key keeps working; otherwise the path is walked, which is
+ * what turns an embedded object into the `note.audit.status` property.
  *
  * @param {Object} meta - Frontmatter
  * @param {string} key - The property id without its `note.` namespace

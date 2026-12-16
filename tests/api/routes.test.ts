@@ -7,10 +7,10 @@ jest.mock('yargs-parser', () => () => ({}));
 jest.mock('../../src/helpers/flows');
 jest.mock('../../src/helpers/inputs');
 jest.mock('../../src/helpers/bases');
-jest.mock('../../src/helpers/jira');
 jest.mock('../../src/helpers/applications');
 jest.mock('../../src/helpers/envTransfer');
 jest.mock('../../src/helpers/context');
+jest.mock('../../src/helpers/contextFiles');
 jest.mock('../../src/helpers/testRuns');
 
 import fs from 'fs';
@@ -23,10 +23,10 @@ import request from 'supertest';
 import * as flows from '../../src/helpers/flows';
 import * as inputs from '../../src/helpers/inputs';
 import * as bases from '../../src/helpers/bases';
-import * as jira from '../../src/helpers/jira';
 import * as apps from '../../src/helpers/applications';
 import * as envTransfer from '../../src/helpers/envTransfer';
 import * as contextHelper from '../../src/helpers/context';
+import * as contextFiles from '../../src/helpers/contextFiles';
 import * as testRuns from '../../src/helpers/testRuns';
 
 import defineRoutes from '../../src/api/routes';
@@ -476,27 +476,6 @@ describe('/api/test-runs', () => {
   });
 });
 
-describe('/api/jira/tests', () => {
-  test('splits, trims and drops empty keys', async () => {
-    (jira.getTests as jest.Mock).mockResolvedValue({});
-    await request(app).get('/api/jira/tests').query({ keys: 'ABC-1, ABC-2 ,,' });
-    expect(jira.getTests).toHaveBeenCalledWith(['ABC-1', 'ABC-2']);
-  });
-
-  test('no keys at all asks for an empty list', async () => {
-    (jira.getTests as jest.Mock).mockResolvedValue({});
-    await request(app).get('/api/jira/tests');
-    expect(jira.getTests).toHaveBeenCalledWith([]);
-  });
-
-  test('a Jira failure maps to 500', async () => {
-    (jira.getTests as jest.Mock).mockRejectedValue(new Error('unauthorized'));
-    const res = await request(app).get('/api/jira/tests').query({ keys: 'ABC-1' });
-    expect(res.status).toBe(500);
-    expect(res.body).toEqual({ error: 'unauthorized' });
-  });
-});
-
 describe('/api/environment/all-possible', () => {
   test('returns the environment names', async () => {
     (apps.allPossibleEnvironments as jest.Mock).mockResolvedValue(['local', 'prod']);
@@ -839,5 +818,209 @@ describe('/api/context/git', () => {
     const res = await request(app).post('/api/context/git/fetch');
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ success: true, output: '* [new branch] theirs' });
+  });
+
+  test('diff answers with both sides of the file asked for', async () => {
+    const result = {
+      path: 'flows/login.md',
+      status: 'modified',
+      from: null,
+      original: '# before',
+      modified: '# after',
+      binary: false
+    };
+    (contextHelper.diff as jest.Mock).mockResolvedValue(result);
+
+    const res = await request(app).get('/api/context/git/diff').query({ path: 'flows/login.md' });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(result);
+    expect(contextHelper.diff).toHaveBeenCalledWith('flows/login.md');
+  });
+
+  test('a diff of a path outside the context is a 400', async () => {
+    (contextHelper.diff as jest.Mock).mockRejectedValue(
+      new Error('"../x" is not a file of this directory')
+    );
+
+    const res = await request(app).get('/api/context/git/diff').query({ path: '../x' });
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: '"../x" is not a file of this directory' });
+  });
+
+  test('a diff with no path still reaches the helper, which refuses it', async () => {
+    (contextHelper.diff as jest.Mock).mockRejectedValue(new Error('"" is not a file of this directory'));
+
+    const res = await request(app).get('/api/context/git/diff');
+
+    expect(res.status).toBe(400);
+    expect(contextHelper.diff).toHaveBeenCalledWith('');
+  });
+});
+
+describe('/api/context/files', () => {
+  const taken = () => Object.assign(
+    new Error('A file or folder with that name already exists'),
+    { code: 'EEXISTS' }
+  );
+
+  test('lists the context directory when no path is given', async () => {
+    const directories = { '': [{ name: 'flows', path: 'flows', type: 'folder', ignored: false, link: false }] };
+    (contextFiles.list as jest.Mock).mockResolvedValue(directories);
+
+    const res = await request(app).get('/api/context/files');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ directories });
+    expect(contextFiles.list).toHaveBeenCalledWith(undefined);
+  });
+
+  test('lists every directory asked about, in one call', async () => {
+    (contextFiles.list as jest.Mock).mockResolvedValue({ '': [], flows: [] });
+
+    const res = await request(app).get('/api/context/files?path=&path=flows');
+
+    expect(res.status).toBe(200);
+    expect(contextFiles.list).toHaveBeenCalledWith(['', 'flows']);
+  });
+
+  test('a directory outside the context is a 400', async () => {
+    (contextFiles.list as jest.Mock).mockRejectedValue(new Error('".." is outside of the context directory'));
+
+    const res = await request(app).get('/api/context/files').query({ path: '..' });
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: '".." is outside of the context directory' });
+  });
+
+  test('reads a file', async () => {
+    const file = { path: 'flows/a.md', size: 3, content: '# A', binary: false, tooLarge: false };
+    (contextFiles.read as jest.Mock).mockResolvedValue(file);
+
+    const res = await request(app).get('/api/context/files/content').query({ path: 'flows/a.md' });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(file);
+    expect(contextFiles.read).toHaveBeenCalledWith('flows/a.md');
+  });
+
+  test('a file that is not there is a 404', async () => {
+    (contextFiles.read as jest.Mock).mockRejectedValue(new Error('File not found: gone.md'));
+
+    const res = await request(app).get('/api/context/files/content').query({ path: 'gone.md' });
+
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: 'File not found: gone.md' });
+  });
+
+  test('reading a folder is a 400', async () => {
+    (contextFiles.read as jest.Mock).mockRejectedValue(new Error('"flows" is not a file'));
+
+    expect((await request(app).get('/api/context/files/content').query({ path: 'flows' })).status).toBe(400);
+  });
+
+  test('saves a file', async () => {
+    (contextFiles.write as jest.Mock).mockResolvedValue({ path: 'flows/a.md' });
+
+    const res = await request(app).put('/api/context/files/content').send({ path: 'flows/a.md', content: '# B' });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ success: true, path: 'flows/a.md' });
+    expect(contextFiles.write).toHaveBeenCalledWith('flows/a.md', '# B');
+  });
+
+  test('a save the helper refuses is a 400', async () => {
+    (contextFiles.write as jest.Mock).mockRejectedValue(new Error('"flows" is not a file'));
+
+    expect((await request(app).put('/api/context/files/content').send({ path: 'flows' })).status).toBe(400);
+  });
+
+  test('creates a file or a folder', async () => {
+    (contextFiles.create as jest.Mock).mockResolvedValue({ path: 'flows/eu', type: 'folder' });
+
+    const res = await request(app).post('/api/context/files').send({ path: 'flows/eu', type: 'folder' });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ success: true, path: 'flows/eu', type: 'folder' });
+    expect(contextFiles.create).toHaveBeenCalledWith('flows/eu', { type: 'folder', content: undefined });
+  });
+
+  test('creating over something that exists is a 409', async () => {
+    (contextFiles.create as jest.Mock).mockRejectedValue(taken());
+
+    const res = await request(app).post('/api/context/files').send({ path: 'flows/a.md' });
+
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual({ error: 'A file or folder with that name already exists' });
+  });
+
+  test('renames', async () => {
+    (contextFiles.rename as jest.Mock).mockResolvedValue({ path: 'flows/b.md', previousPath: 'flows/a.md' });
+
+    const res = await request(app).post('/api/context/files/rename').send({ from: 'flows/a.md', to: 'flows/b.md' });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ success: true, path: 'flows/b.md', previousPath: 'flows/a.md' });
+    expect(contextFiles.rename).toHaveBeenCalledWith('flows/a.md', 'flows/b.md');
+  });
+
+  test('renaming onto a name that is taken is a 409, and a missing file a 404', async () => {
+    (contextFiles.rename as jest.Mock).mockRejectedValueOnce(taken());
+    expect((await request(app).post('/api/context/files/rename').send({ from: 'a', to: 'b' })).status).toBe(409);
+
+    (contextFiles.rename as jest.Mock).mockRejectedValueOnce(new Error('File not found: a'));
+    expect((await request(app).post('/api/context/files/rename').send({ from: 'a', to: 'b' })).status).toBe(404);
+  });
+
+  test('duplicates, answering with the path of the copy', async () => {
+    (contextFiles.duplicate as jest.Mock).mockResolvedValue({
+      path: 'flows/a copy.md',
+      previousPath: 'flows/a.md',
+      type: 'file'
+    });
+
+    const res = await request(app).post('/api/context/files/duplicate').send({ path: 'flows/a.md' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.path).toBe('flows/a copy.md');
+    expect(contextFiles.duplicate).toHaveBeenCalledWith('flows/a.md');
+  });
+
+  test('duplicating what is not there is a 404', async () => {
+    (contextFiles.duplicate as jest.Mock).mockRejectedValue(new Error('File not found: gone.md'));
+
+    expect((await request(app).post('/api/context/files/duplicate').send({ path: 'gone.md' })).status).toBe(404);
+  });
+
+  test('deletes, with the path in the query string or in the body', async () => {
+    (contextFiles.remove as jest.Mock).mockResolvedValue({ path: 'flows/a.md' });
+
+    const byQuery = await request(app).delete('/api/context/files').query({ path: 'flows/a.md' });
+    expect(byQuery.status).toBe(200);
+    expect(byQuery.body).toEqual({ success: true, path: 'flows/a.md' });
+
+    const byBody = await request(app).delete('/api/context/files').send({ path: 'flows/team' });
+    expect(byBody.status).toBe(200);
+
+    expect((contextFiles.remove as jest.Mock).mock.calls).toEqual([['flows/a.md'], ['flows/team']]);
+  });
+
+  test('deleting the context directory itself is a 400', async () => {
+    (contextFiles.remove as jest.Mock).mockRejectedValue(new Error('A path is required'));
+
+    const res = await request(app).delete('/api/context/files');
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: 'A path is required' });
+  });
+
+  test('a failure with no message still answers', async () => {
+    (contextFiles.remove as jest.Mock).mockRejectedValue('boom');
+
+    const res = await request(app).delete('/api/context/files').query({ path: 'x' });
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: 'boom' });
   });
 });

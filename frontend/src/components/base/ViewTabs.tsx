@@ -76,7 +76,7 @@ export function ViewTabs({ views, activeName, onSelect, onCreate }) {
               className={cn(
                 'flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-sm transition-colors',
                 isActive
-                  ? 'bg-muted text-foreground font-medium'
+                  ? 'bg-accent text-accent-foreground font-semibold'
                   : 'text-muted-foreground hover:text-foreground hover:bg-muted/60'
               )}
             >

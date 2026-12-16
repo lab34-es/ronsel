@@ -122,3 +122,11 @@ export const checkout = async (
  * @returns {Promise<{output: string}>}
  */
 export const fetch = async () => git.fetch(await paths.contextRoot());
+
+/**
+ * One file of the context directory against HEAD, both sides of it.
+ * @param {string} filePath - Relative to the context directory, the way
+ *   every change carries it in `contextPath`
+ * @returns {Promise<git.GitDiff>}
+ */
+export const diff = async (filePath: string) => git.diff(await paths.contextRoot(), filePath);
