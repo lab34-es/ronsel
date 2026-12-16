@@ -2,8 +2,6 @@ import React from 'react';
 import { CircleHelp, Globe, Moon, Settings, Sun } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
-import { Separator } from '@/components/ui/separator';
-import { SidebarTrigger } from '@/components/ui/sidebar';
 import {
   Select,
   SelectContent,
@@ -19,10 +17,11 @@ import { useActiveLocation, useWorkspace } from '@/workspace/WorkspaceContext';
 /** Where the documentation lives. The tool carries no help of its own. */
 const DOCS = 'https://ronsel.lab34.es/docs/';
 
-/* The bar over every page. On the left, which folder the app is working in
-   and its git state; on the right, the three controls that belong to the whole
-   app rather than to any one page: which environment the flows run against,
-   the documentation, and the settings. */
+/* The bar over every page. On the left, which folder the app is working in;
+   on the right, the three controls that belong to the whole app rather than
+   to any one page: which environment the flows run against, the
+   documentation, and the settings. Git is not here: it is a view of the
+   sidebar. */
 export function TopBar() {
   const { theme, setMode } = useTheme();
   const { openTab } = useWorkspace();
@@ -33,8 +32,6 @@ export function TopBar() {
 
   return (
     <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3 sm:px-4">
-      <SidebarTrigger className="-ml-1" />
-      <Separator orientation="vertical" className="mr-2 h-4" />
       <ContextIndicator />
 
       {/* ml-auto is what pushes the group to the right edge of the bar */}

@@ -1,7 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ArrowDown,
-  ArrowUp,
   Check,
   ChevronDown,
   Cloud,
@@ -44,8 +42,12 @@ import { cn } from '@/lib/utils';
  * branches; the ones a fetch has found on a remote but nobody has checked
  * out yet come after them, and picking one creates the local branch that
  * tracks it.
+ *
+ * It sits in the sidebar's git view, next to the buttons that pull and push
+ * -- which is where the counts of commits to pull and to push are drawn, so
+ * the trigger keeps them to its tooltip. `className` sizes the trigger.
  */
-export function BranchMenu() {
+export function BranchMenu({ className }: { className?: string }) {
   const { contextInfo, refreshContext, refreshTree, refreshApplications } = useAppState();
   const git = contextInfo?.git;
 
@@ -151,20 +153,17 @@ export function BranchMenu() {
           <Button
             variant="ghost"
             size="sm"
-            className="text-muted-foreground hidden min-w-0 gap-1 px-1.5 font-mono text-xs font-normal sm:inline-flex"
-            title={trackingLabel(git)}
+            className={cn(
+              'text-muted-foreground h-7 min-w-0 gap-1 px-1.5 font-mono text-xs font-normal has-[>svg]:px-1.5',
+              className
+            )}
+            // The name is cut short in a narrow sidebar, so the tooltip spells it out
+            title={`${git.branch || 'unknown'} · ${trackingLabel(git)}`}
           >
             <GitBranch className="size-3" />
-            <span className="max-w-40 truncate">{git.branch}</span>
-            {git.behind > 0 && (
-              <span className="text-info inline-flex items-center">
-                <ArrowDown className="size-3" />{git.behind}
-              </span>
-            )}
-            {git.ahead > 0 && (
-              <span className="text-warning inline-flex items-center">
-                <ArrowUp className="size-3" />{git.ahead}
-              </span>
+            <span className="truncate">{git.branch || 'unknown'}</span>
+            {git.detached && (
+              <span className="shrink-0 font-sans text-[10px] uppercase">detached</span>
             )}
             <ChevronDown className="size-3 opacity-60" />
           </Button>

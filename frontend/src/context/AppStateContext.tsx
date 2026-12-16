@@ -38,6 +38,13 @@ export function AppStateProvider({ children }) {
     }
   }, []);
 
+  // The tab reads "ronsel - <context folder>", so several contexts open at
+  // once can be told apart. `name` is the folder's basename, never its path.
+  useEffect(() => {
+    const name = contextInfo?.name;
+    document.title = name ? `ronsel - ${name}` : 'ronsel';
+  }, [contextInfo?.name]);
+
   const refreshTree = useCallback(async () => {
     try {
       const response = await flowsApi.tree();

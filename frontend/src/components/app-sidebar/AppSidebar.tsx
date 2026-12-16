@@ -3,6 +3,8 @@ import {
   AppWindow,
   FilePlus2,
   FolderPlus,
+  FolderTree,
+  GitBranch,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -13,6 +15,7 @@ import {
 import {
   Sidebar,
   SidebarContent,
+  SidebarFooter,
   SidebarGroup,
   SidebarGroupAction,
   SidebarGroupContent,
@@ -36,6 +39,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import FlowTree from '@/components/app-sidebar/FlowTree';
 import FlowDialogs from '@/components/app-sidebar/FlowDialogs';
 import ApplicationDialogs from '@/components/app-sidebar/ApplicationDialogs';
+import GitPanel from '@/components/app-sidebar/GitPanel';
 import Brand from '@/components/shared/Brand';
 import StatusDot from '@/components/shared/StatusDot';
 import { useAppState } from '@/context/AppStateContext';
@@ -43,15 +47,49 @@ import { flowsApi } from '@/services/api';
 import { folderUrl } from '@/lib/flows';
 import { dotStatus, runLabel, runScore, testRunUrl } from '@/lib/testRuns';
 import { useActiveLocation, useWorkspace } from '@/workspace/WorkspaceContext';
+import { cn } from '@/lib/utils';
 
 // The sidebar starts with the freshest runs and brings this many more each
 // time it is asked to; the Test runs page has them all at once
 const SIDEBAR_RUNS = 10;
 
+// The sidebar has two views, and the buttons at its foot switch between them:
+// 'files' is what the context holds -- flows, test runs, applications -- and
+// 'git' is what git makes of it. Which one is showing is per person, per
+// machine, so it is remembered in the browser.
+const VIEW_STORAGE_KEY = 'ronsel:sidebar-view';
+const storedView = () => (localStorage.getItem(VIEW_STORAGE_KEY) === 'git' ? 'git' : 'files');
+
+/** One of the buttons at the foot of the sidebar; pressed while its view shows. */
+function ViewButton({ pressed, className, ...props }: React.ComponentProps<'button'> & { pressed: boolean }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      className={cn(
+        'text-sidebar-foreground/70 ring-sidebar-ring relative flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md outline-hidden focus-visible:ring-2 [&>svg]:size-4',
+        'hover:bg-secondary hover:text-foreground',
+        'aria-pressed:bg-sidebar-accent aria-pressed:text-sidebar-accent-foreground',
+        className
+      )}
+      {...props}
+    />
+  );
+}
+
 export function AppSidebar() {
   const { openTab } = useWorkspace();
   const location = useActiveLocation();
-  const { tree, treeLoading, refreshTree, applications, applicationsLoading, testRuns } = useAppState();
+  const { tree, treeLoading, refreshTree, applications, applicationsLoading, testRuns, contextInfo } = useAppState();
+
+  const [view, setView] = useState(storedView);
+  const showView = (next) => {
+    setView(next);
+    localStorage.setItem(VIEW_STORAGE_KEY, next);
+  };
+
+  const git = contextInfo?.git;
+  const changes = (git?.changes || []).filter(change => change.contextPath).length;
 
   const [shownRuns, setShownRuns] = useState(SIDEBAR_RUNS);
   const [action, setAction] = useState<any>(null);
@@ -106,7 +144,10 @@ export function AppSidebar() {
         </button>
       </SidebarHeader>
 
-      <SidebarContent>
+      {/* Both views stay mounted and the one not showing is only hidden: the
+          folders someone opened in the tree, and the commit message they were
+          writing, are still there when they come back. */}
+      <SidebarContent className={cn(view !== 'files' && 'hidden')}>
         {/* ------------------------------ Flows ------------------------------ */}
         <SidebarGroup>
           {/* The label opens the whole flows directory as a table, the same
@@ -280,6 +321,33 @@ export function AppSidebar() {
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
+
+      <GitPanel active={view === 'git'} />
+
+      {/* ------------------------- View switcher ------------------------- */}
+      <SidebarFooter className="border-sidebar-border flex-row items-center gap-1 border-t px-3.5 py-1.5">
+        <ViewButton
+          pressed={view === 'files'}
+          onClick={() => showView('files')}
+          title="Flows, test runs and applications"
+        >
+          <FolderTree /><span className="sr-only">Flows, test runs and applications</span>
+        </ViewButton>
+        <ViewButton
+          pressed={view === 'git'}
+          onClick={() => showView('git')}
+          title={git
+            ? `Git: ${changes} change${changes === 1 ? '' : 's'} on ${git.branch}`
+            : 'Git: this folder is not a git repository'}
+        >
+          <GitBranch /><span className="sr-only">Git</span>
+          {/* A dot rather than a count: the exact number is one click away,
+              at the top of the view this opens */}
+          {changes > 0 && (
+            <span className="bg-warning absolute top-0.5 right-0.5 size-1.5 rounded-full" />
+          )}
+        </ViewButton>
+      </SidebarFooter>
 
       <SidebarRail />
 

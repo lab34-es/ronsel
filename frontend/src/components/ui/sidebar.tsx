@@ -272,7 +272,7 @@ function sidebarSide(element: Element) {
  * the limits). Its line turns to the ring color on hover after the dock's
  * delay, and at once while it is dragged or focused from the keyboard. A
  * click does nothing, so grabbing the edge can never hide the sidebar by
- * accident: the top bar's toggle and Cmd/Ctrl+B do that.
+ * accident: Cmd/Ctrl+B does that.
  *
  * Collapsed, it is a strip at the window's edge that opens the sidebar again.
  */

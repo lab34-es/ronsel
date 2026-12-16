@@ -1,25 +1,18 @@
-import React, { useState } from 'react';
-import { FolderOpen, RefreshCw } from 'lucide-react';
+import React from 'react';
+import { FolderOpen } from 'lucide-react';
 
-import { Button } from '@/components/ui/button';
-import BranchMenu from '@/components/shared/BranchMenu';
-import GitSyncDialog from '@/components/shared/GitSyncDialog';
 import { useAppState } from '@/context/AppStateContext';
 
 /**
- * Which folder the app is working in -- and, when that folder is a git
- * repository, which branch and how dirty it is. The branch is a menu of its
- * own (see BranchMenu); the sync button next to it opens the git panel.
+ * Which folder the app is working in.
  *
  * Everything the app reads and writes lives under this one directory, so it
- * belongs on screen at all times rather than behind a settings page.
+ * belongs on screen at all times rather than behind a settings page. What git
+ * makes of the folder -- its branch, what changed in it -- is the sidebar's
+ * git view (see GitPanel), not this bar's.
  */
 export function ContextIndicator() {
   const { contextInfo } = useAppState();
-  const [open, setOpen] = useState(false);
-
-  const git = contextInfo?.git;
-  const changes = git?.changes?.length || 0;
 
   const title = contextInfo?.path
     ? `Context directory: ${contextInfo.path}${contextInfo.custom ? ' (--context)' : ''}`
@@ -31,28 +24,6 @@ export function ContextIndicator() {
       <span className="max-w-60 truncate text-[13px] font-semibold" title={title}>
         {contextInfo?.path?.split(/[\\/]/).filter(Boolean).pop() || contextInfo?.path || 'ronsel'}
       </span>
-
-      <BranchMenu />
-
-      <Button
-        size="icon-sm"
-        variant="ghost"
-        className="relative shrink-0"
-        onClick={() => setOpen(true)}
-        aria-label="Sync with git"
-        title={git
-          ? `Sync: ${changes} change${changes === 1 ? '' : 's'} on ${git.branch}`
-          : 'Sync: this folder is not a git repository'}
-      >
-        <RefreshCw />
-        {/* A dot rather than a count: the exact number is one click away, and
-            the bar has no room for it */}
-        {changes > 0 && (
-          <span className="bg-warning absolute top-0.5 right-0.5 size-1.5 rounded-full" />
-        )}
-      </Button>
-
-      <GitSyncDialog open={open} onOpenChange={setOpen} />
     </div>
   );
 }
