@@ -16,7 +16,9 @@ import BranchMenu from '@/components/shared/BranchMenu';
 import GitBadge from '@/components/shared/GitBadge';
 import { useAppState } from '@/context/AppStateContext';
 import { contextApi } from '@/services/api';
+import { gitDiffUrl } from '@/lib/git';
 import { cn } from '@/lib/utils';
+import { useActiveLocation, useWorkspace } from '@/workspace/WorkspaceContext';
 
 /** A changed file as the list draws it: its name, and the folder it is in. */
 const splitPath = (filePath) => {
@@ -37,10 +39,19 @@ const splitPath = (filePath) => {
  *
  * Every action re-reads the context afterwards, so the list here and the
  * branch under it always describe the same moment.
+ *
+ * Clicking a changed file opens its diff against HEAD in a tab, the way an
+ * editor's source control view does; its checkbox is what picks it for the
+ * commit.
  */
 export function GitPanel({ active }: { active: boolean }) {
   const { contextInfo, refreshContext, refreshTree, refreshApplications } = useAppState();
+  const { openTab } = useWorkspace();
+  const location = useActiveLocation();
   const git = contextInfo?.git;
+
+  // The file whose diff is the tab on screen, to mark its row
+  const openDiff = location.pathname === '/git/diff' ? location.searchParams.get('path') : null;
 
   const [message, setMessage] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
@@ -187,31 +198,40 @@ export function GitPanel({ active }: { active: boolean }) {
                   const { name, folder } = splitPath(change.contextPath);
                   return (
                     <li key={change.contextPath}>
-                      {/* The whole row is the checkbox's label. Selecting
-                          nothing commits everything, so the boxes are a
-                          narrowing, not a requirement. */}
-                      <label
-                        className="hover:bg-secondary hover:text-foreground flex h-7 cursor-pointer items-center gap-2 rounded-md px-2 text-[13px]"
-                        title={change.from ? `${change.from} → ${change.path}` : change.path}
+                      {/* Two targets in one row: the file opens its diff
+                          in a tab, and the box at the end -- only the box --
+                          selects it for the commit. Selecting nothing commits
+                          everything, so the boxes are a narrowing, not a
+                          requirement. */}
+                      <div
+                        data-active={openDiff === change.contextPath}
+                        className="hover:bg-secondary hover:text-foreground data-[active=true]:bg-sidebar-accent data-[active=true]:text-sidebar-accent-foreground flex h-7 items-center gap-2 rounded-md pr-2 text-[13px]"
                       >
-                        <GitBadge status={change.status} className="w-3 shrink-0 text-center" />
-                        <span className={cn('max-w-[75%] min-w-0 truncate', change.status === 'deleted' && 'line-through')}>
-                          {name}
-                        </span>
-                        <span className="text-muted-foreground min-w-0 flex-1 truncate text-xs">
-                          {folder}
-                        </span>
-                        {change.staged && (
-                          <span className="text-muted-foreground shrink-0 text-[10px] uppercase">
-                            staged
+                        <button
+                          type="button"
+                          onClick={() => openTab(gitDiffUrl(change.contextPath))}
+                          className="ring-sidebar-ring flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md pl-2 text-left outline-hidden focus-visible:ring-2"
+                          title={`Open the diff of ${change.from ? `${change.from} → ${change.path}` : change.path}`}
+                        >
+                          <GitBadge status={change.status} className="w-3 shrink-0 text-center" />
+                          <span className={cn('max-w-[75%] min-w-0 truncate', change.status === 'deleted' && 'line-through')}>
+                            {name}
                           </span>
-                        )}
+                          <span className="text-muted-foreground min-w-0 flex-1 truncate text-xs">
+                            {folder}
+                          </span>
+                          {change.staged && (
+                            <span className="text-muted-foreground shrink-0 text-[10px] uppercase">
+                              staged
+                            </span>
+                          )}
+                        </button>
                         <Checkbox
                           checked={picked.includes(change.contextPath)}
                           onCheckedChange={() => toggle(change.contextPath)}
                           aria-label={`Select ${change.contextPath}`}
                         />
-                      </label>
+                      </div>
                     </li>
                   );
                 })}

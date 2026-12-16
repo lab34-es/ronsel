@@ -37,6 +37,11 @@ export function titleForRoute(route: string) {
     return path ? basename(path) : 'All flows';
   }
 
+  if (pathname === '/git/diff') {
+    const path = searchParams.get('path') || '';
+    return path ? `${basename(path)} (diff)` : 'Diff';
+  }
+
   if (pathname === '/test-runs') { return 'Test runs'; }
 
   const runFlow = pathname.match(/^\/test-runs\/[^/]+\/flow$/);

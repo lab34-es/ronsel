@@ -81,7 +81,7 @@ button:not(:disabled), summary { cursor: pointer; }
   font-size: 0.75rem;
   font-family: var(--font-mono);
 }
-.flow-path [data-slot="badge"] { font-family: var(--font-sans); }
+.flow-path [data-slot="badge"], .flow-path [data-slot="button"] { font-family: var(--font-sans); }
 .flow-actions [data-slot="tabs-trigger"] { padding-inline: 0.75rem; }
 .flow-actions [data-slot="button"].bg-primary { padding-inline: 1rem; max-width: 13rem; }
 .run-environment { overflow: hidden; text-overflow: ellipsis; }
@@ -90,7 +90,7 @@ button:not(:disabled), summary { cursor: pointer; }
   .flow-toolbar { padding-inline: 0.875rem; }
   .flow-actions { gap: 0.375rem; }
   .flow-actions [data-slot="tabs-trigger"] { padding-inline: 0.5rem; }
-  .flow-actions [data-slot="tabs-trigger"] svg, .run-environment { display: none; }
+  .flow-actions [data-slot="tabs-trigger"] svg, .run-environment, .clear-outputs-label { display: none; }
 }
 @container flow (width < 31rem) {
   .flow-path { flex-basis: 100%; }

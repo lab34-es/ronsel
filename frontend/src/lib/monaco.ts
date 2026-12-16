@@ -63,4 +63,37 @@ monaco.editor.defineTheme('lab34-dark', {
 
 export const MONACO_FONT_FAMILY = "'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace";
 
+const LANGUAGES = {
+  md: 'markdown',
+  markdown: 'markdown',
+  ts: 'typescript',
+  tsx: 'typescript',
+  js: 'javascript',
+  mjs: 'javascript',
+  cjs: 'javascript',
+  json: 'json',
+  yml: 'yaml',
+  yaml: 'yaml',
+  env: 'ini',
+  css: 'css',
+  html: 'html',
+  xml: 'xml',
+  sql: 'sql',
+  sh: 'shell',
+};
+
+/**
+ * The Monaco language to colour a file in, from its name. Anything unknown
+ * is plain text. ".env", ".env.local" and their kind are env files whatever
+ * follows the first dot.
+ * @param {string} filePath
+ * @returns {string}
+ */
+export const languageForPath = (filePath: string | null | undefined) => {
+  const name = String(filePath || '').split('/').pop() || '';
+  if (/^\.env(\.|$)/i.test(name)) { return 'ini'; }
+  const extension = name.includes('.') ? (name.split('.').pop() || '').toLowerCase() : '';
+  return LANGUAGES[extension] || 'plaintext';
+};
+
 loader.config({ monaco });

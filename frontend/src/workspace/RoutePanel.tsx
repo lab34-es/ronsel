@@ -20,6 +20,28 @@ export function useTabTitle(title?: string | null) {
 }
 
 /**
+ * Whether the tab is the one on screen in its group. Outside a tab, always.
+ *
+ * A hidden tab keeps its DOM (the dock renders every tab, always) and is
+ * hidden with `visibility: hidden`. Children inherit that -- unless they set
+ * a visibility of their own, which then keeps painting over whichever tab is
+ * showing. A page with such a child hides it itself while this is false.
+ */
+export function useTabVisible() {
+  const api = useContext(PanelApiContext);
+  const [visible, setVisible] = useState(() => api?.isVisible ?? true);
+
+  useEffect(() => {
+    if (!api) { return; }
+    setVisible(api.isVisible);
+    const disposable = api.onDidVisibilityChange(({ isVisible }) => setVisible(isVisible));
+    return () => disposable.dispose();
+  }, [api]);
+
+  return visible;
+}
+
+/**
  * Keeps a tab's router and its Dockview panel telling the same story, in
  * both directions: navigating inside the tab updates the panel's params
  * (which is what the saved layout remembers) and its title; the workspace

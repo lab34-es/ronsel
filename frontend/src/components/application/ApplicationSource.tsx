@@ -9,18 +9,7 @@ import SourceExplorer from '@/components/application/SourceExplorer';
 import SourceFileDialogs from '@/components/application/SourceFileDialogs';
 import { applicationsApi } from '@/services/api';
 import { useTheme } from '@/context/ThemeContext';
-import { MONACO_FONT_FAMILY } from '@/lib/monaco';
-
-const LANGUAGES = {
-  md: 'markdown',
-  markdown: 'markdown',
-  ts: 'typescript',
-  js: 'javascript',
-  json: 'json',
-  yml: 'yaml',
-  yaml: 'yaml',
-  env: 'ini',
-};
+import { MONACO_FONT_FAMILY, languageForPath } from '@/lib/monaco';
 
 const extensionOf = (filePath) => (filePath.split('.').pop() || '').toLowerCase();
 
@@ -308,7 +297,7 @@ export function ApplicationSource({ slug, initialFile = null, revision = 0, onSa
   }
 
   const selectedExists = files.find((file) => file.path === selected)?.exists;
-  const language = selected ? LANGUAGES[extensionOf(selected)] : 'plaintext';
+  const language = languageForPath(selected);
 
   return (
     <div className="flex h-full min-h-0">

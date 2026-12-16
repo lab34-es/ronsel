@@ -178,7 +178,18 @@ export function ExecutionProvider({ children }) {
     await flowsApi.answerInput(id, value);
   }, []);
 
+  /**
+   * Forget what the last run of a flow did -- the notebook's "clear outputs".
+   * Only this page's copy goes: the test run the runner recorded on disk is
+   * history, and stays. The execution id is dropped too, so a straggling
+   * event of that run cannot bring the outputs back.
+   *
+   * @param {string} flowPath
+   */
   const clearRun = useCallback((flowPath) => {
+    Object.keys(idToPath.current).forEach((id) => {
+      if (idToPath.current[id] === flowPath) { delete idToPath.current[id]; }
+    });
     setExecutions((prev) => {
       const next = { ...prev };
       delete next[flowPath];

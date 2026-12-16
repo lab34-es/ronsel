@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import Editor from '@monaco-editor/react';
-import { AlertCircle, Check, CloudOff, FileText, Loader2, Play, Sparkles, CodeXml, XCircle, CheckCircle2 } from 'lucide-react';
+import { AlertCircle, Check, CloudOff, Eraser, FileText, Loader2, Play, Sparkles, CodeXml, XCircle, CheckCircle2 } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -362,6 +362,9 @@ export function FlowPage() {
   };
 
   const runStatusMeta = run ? RUN_STATUS_META[run.status] : null;
+  // Outputs can be cleared once the run is over: one still going would only
+  // fill them in again with its next event
+  const canClearOutputs = run?.status === 'passed' || run?.status === 'error';
 
   const parseErrors = flowData?.errors || [];
 
@@ -490,6 +493,19 @@ export function FlowPage() {
                 <runStatusMeta.Icon className={runStatusMeta.iconClass} />
                 {runStatusMeta.label}
               </Badge>
+            )}
+            {canClearOutputs && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-6 gap-1 px-2 text-xs has-[>svg]:px-2"
+                onClick={() => clearRun(flowPath)}
+                title="Clear the outputs of the last run"
+                aria-label="Clear outputs"
+              >
+                <Eraser className="size-3" />
+                <span className="clear-outputs-label">Clear outputs</span>
+              </Button>
             )}
           </div>
 

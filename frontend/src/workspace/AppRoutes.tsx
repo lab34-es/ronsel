@@ -10,6 +10,7 @@ import TestRunFlowPage from '@/pages/TestRunFlowPage';
 import ApplicationPage from '@/pages/ApplicationPage';
 import SettingsPage from '@/pages/SettingsPage';
 import EnvironmentVariablesPage from '@/pages/EnvironmentVariablesPage';
+import GitDiffPage from '@/pages/GitDiffPage';
 import ExportVariables from '@/components/environment/ExportVariables';
 import ImportVariables from '@/components/environment/ImportVariables';
 import AiSettings from '@/components/settings/AiSettings';
@@ -31,6 +32,7 @@ export function AppRoutes() {
       <Route path="/test-runs/:id" element={<TestRunPage />} />
       <Route path="/test-runs/:id/flow" element={<TestRunFlowPage />} />
       <Route path="/applications/:slug" element={<ApplicationPage />} />
+      <Route path="/git/diff" element={<GitDiffPage />} />
       <Route path="/environment-variables" element={<EnvironmentVariablesPage />}>
         <Route index element={<Navigate to="/environment-variables/export" replace />} />
         <Route path="export" element={<ExportVariables />} />

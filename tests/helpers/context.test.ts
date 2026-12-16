@@ -146,3 +146,13 @@ describe('branches, checkout and fetch', () => {
     expect(git.checkout).toHaveBeenCalledWith(CONTEXT, '', { create: false, from: undefined });
   });
 });
+
+describe('diff', () => {
+  test('reads a context-relative path against the context directory', async () => {
+    const result = { path: 'flows/a.md', status: 'modified', from: null, original: 'a', modified: 'b', binary: false };
+    (git.diff as jest.Mock).mockResolvedValue(result);
+
+    await expect(context.diff('flows/a.md')).resolves.toEqual(result);
+    expect(git.diff).toHaveBeenCalledWith(CONTEXT, 'flows/a.md');
+  });
+});

@@ -817,4 +817,42 @@ describe('/api/context/git', () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ success: true, output: '* [new branch] theirs' });
   });
+
+  test('diff answers with both sides of the file asked for', async () => {
+    const result = {
+      path: 'flows/login.md',
+      status: 'modified',
+      from: null,
+      original: '# before',
+      modified: '# after',
+      binary: false
+    };
+    (contextHelper.diff as jest.Mock).mockResolvedValue(result);
+
+    const res = await request(app).get('/api/context/git/diff').query({ path: 'flows/login.md' });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(result);
+    expect(contextHelper.diff).toHaveBeenCalledWith('flows/login.md');
+  });
+
+  test('a diff of a path outside the context is a 400', async () => {
+    (contextHelper.diff as jest.Mock).mockRejectedValue(
+      new Error('"../x" is not a file of this directory')
+    );
+
+    const res = await request(app).get('/api/context/git/diff').query({ path: '../x' });
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: '"../x" is not a file of this directory' });
+  });
+
+  test('a diff with no path still reaches the helper, which refuses it', async () => {
+    (contextHelper.diff as jest.Mock).mockRejectedValue(new Error('"" is not a file of this directory'));
+
+    const res = await request(app).get('/api/context/git/diff');
+
+    expect(res.status).toBe(400);
+    expect(contextHelper.diff).toHaveBeenCalledWith('');
+  });
 });

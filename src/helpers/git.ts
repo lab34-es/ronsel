@@ -1,4 +1,5 @@
 import { execFile } from 'child_process';
+import fs from 'fs';
 import path from 'path';
 
 /**
@@ -578,4 +579,117 @@ export const checkout = async (
 export const fetch = async (dir: string) => {
   const output = await report(['fetch', '--all'], dir);
   return { output };
+};
+
+/** One file, the way a diff view draws it: as HEAD has it, and as it is now. */
+export interface GitDiff {
+  /** The file, relative to the directory that was asked about */
+  path: string;
+  /** How the file differs from HEAD; null when it does not */
+  status: GitFileStatus | null;
+  /** Where a renamed file came from, relative to the same directory */
+  from: string | null;
+  /** The file in HEAD; '' when HEAD does not have it */
+  original: string;
+  /** The file in the working copy; '' when it is not there any more */
+  modified: string;
+  /** Either side is not text: both contents are then left empty */
+  binary: boolean;
+}
+
+// Git's own test for "is this binary": a NUL byte in the first 8000 bytes.
+// A NUL decodes to U+0000 in UTF-8, so the test survives the decoding.
+const BINARY_SNIFF = 8000;
+const looksBinary = (text: string) => text.slice(0, BINARY_SNIFF).includes('\0');
+
+/**
+ * A blob's content, byte for byte. Unlike run(), which trims the last
+ * newline off what git printed, this keeps it: a file that ends in one
+ * would otherwise differ from itself on disk.
+ * @param {string} spec - e.g. "HEAD:flows/a.md", relative to the root
+ * @param {string} cwd
+ * @returns {Promise<string>}
+ */
+const readBlob = (spec: string, cwd: string): Promise<string> =>
+  new Promise((resolve, reject) => {
+    execFile('git', ['cat-file', 'blob', spec], { cwd, maxBuffer: MAX_BUFFER }, (error, stdout, stderr) => {
+      if (error) {
+        return reject(new Error(String(stderr || error.message).trim()));
+      }
+      resolve(String(stdout));
+    });
+  });
+
+/**
+ * The file in the working copy, or '' when there is none. A symbolic link
+ * reads as its target, which is what git stores for one -- and following it
+ * could read a file from anywhere on the machine.
+ * @param {string} absolute
+ * @returns {Promise<string>}
+ */
+const readWorking = async (absolute: string): Promise<string> => {
+  const stat = await fs.promises.lstat(absolute).catch(() => null);
+  if (!stat) { return ''; }
+  if (stat.isSymbolicLink()) { return fs.promises.readlink(absolute); }
+  if (!stat.isFile()) { return ''; }
+  if (stat.size > MAX_BUFFER) {
+    throw new Error(`${path.basename(absolute)} is too large to compare`);
+  }
+  return fs.promises.readFile(absolute, 'utf8');
+};
+
+/**
+ * Both sides of one file's change: what HEAD has, against what the working
+ * copy has -- the same two sides a commit from this app would compare, since
+ * it stages everything it commits.
+ *
+ * A file HEAD does not have (untracked, added) has an empty original; one the
+ * working copy lost has an empty modified side; a rename reads its original
+ * from where it came from.
+ *
+ * @param {string} dir - Directory inside the repository, usually the context
+ * @param {string} filePath - The file, relative to `dir`
+ * @returns {Promise<GitDiff>}
+ */
+export const diff = async (dir: string, filePath: string): Promise<GitDiff> => {
+  const base = path.resolve(dir);
+  const absolute = path.resolve(base, String(filePath || ''));
+  const relative = path.relative(base, absolute);
+
+  // The path comes from a request: nothing above the directory, and not the
+  // directory itself
+  if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+    throw new Error(`"${filePath}" is not a file of this directory`);
+  }
+
+  const wanted = relative.split(path.sep).join('/');
+
+  // Status speaks in paths from the repository root; --show-prefix is where
+  // this directory sits under it: "" at the root, "ronsel/" below it
+  const prefix = await run(['rev-parse', '--show-prefix'], base);
+  const status = parseStatus(
+    await run(['status', '--porcelain=v1', '-z', '-uall', '--', '.'], base)
+  );
+  const change = status.find(entry => entry.path === prefix + wanted) || null;
+
+  // "HEAD:<path>" is read from the root, whichever directory git runs in
+  const spec = `HEAD:${change?.from || prefix + wanted}`;
+  const inHead = await run(['cat-file', '-e', spec], base).then(() => true).catch(() => false);
+
+  const original = inHead ? await readBlob(spec, base) : '';
+  const modified = await readWorking(absolute);
+  const binary = looksBinary(original) || looksBinary(modified);
+
+  const from = change?.from
+    ? (change.from.startsWith(prefix) ? change.from.slice(prefix.length) : change.from)
+    : null;
+
+  return {
+    path: wanted,
+    status: change ? change.status : null,
+    from,
+    original: binary ? '' : original,
+    modified: binary ? '' : modified,
+    binary
+  };
 };

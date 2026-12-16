@@ -8,6 +8,13 @@
  * inside it.
  */
 
+/**
+ * Where the diff of one changed file opens: a tab of its own, one per file.
+ * @param {string} contextPath - The change's path relative to the context
+ * @returns {string}
+ */
+export const gitDiffUrl = (contextPath) => `/git/diff?path=${encodeURIComponent(contextPath)}`;
+
 /** The order a folder resolves ties in: the loudest child wins its colour. */
 const PRECEDENCE = ['conflicted', 'deleted', 'modified', 'renamed', 'added', 'untracked'];
 

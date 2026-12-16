@@ -63,4 +63,12 @@ router.post('/git/fetch', (req, res) => {
     .catch(error => sendError(res, error));
 });
 
+// One file against HEAD, for the diff view. ?path=<context-relative path>
+// { path, status, from, original, modified, binary }
+router.get('/git/diff', (req, res) => {
+  context.diff(String(req.query.path || ''))
+    .then(result => res.send(result))
+    .catch(error => sendError(res, error));
+});
+
 export default router;

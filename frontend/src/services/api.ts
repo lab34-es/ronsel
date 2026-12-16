@@ -113,6 +113,8 @@ export const contextApi = {
   checkout: (branch, options = {}) =>
     api.post('/api/context/git/checkout', { branch, ...options }, { timeout: GIT_TIMEOUT }),
   fetch: () => api.post('/api/context/git/fetch', {}, { timeout: GIT_TIMEOUT }),
+  // One changed file against HEAD: { path, status, from, original, modified, binary }
+  diff: (path) => api.get('/api/context/git/diff', { params: { path } }),
 };
 
 export const environmentApi = {
