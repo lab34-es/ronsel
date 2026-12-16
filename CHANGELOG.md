@@ -1,5 +1,19 @@
 # Changelog
 
+## [3.3.0](https://github.com/lab34-es/ronsel/compare/v3.2.4...v3.3.0) (2026-12-16)
+
+
+### Features
+
+* Redesign the workspace and add Git diffs and a file explorer ([#87](https://github.com/lab34-es/ronsel/issues/87)) ([85ba27c](https://github.com/lab34-es/ronsel/commit/85ba27ca36ae74f773659588251468b3528f8b27))
+
+## [3.2.4](https://github.com/lab34-es/ronsel/compare/v3.2.3...v3.2.4) (2026-12-13)
+
+
+### Bug Fixes
+
+* require a generated access token for the API and sockets under --host ([#85](https://github.com/lab34-es/ronsel/issues/85)) ([f451e3d](https://github.com/lab34-es/ronsel/commit/f451e3d154b1dcefa01fdda7368ee8702884ee68))
+
 ## [3.2.3](https://github.com/lab34-es/ronsel/compare/v3.2.2...v3.2.3) (2026-12-12)
 
 

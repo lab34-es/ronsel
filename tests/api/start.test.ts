@@ -48,13 +48,21 @@ const hold = (): Promise<number> => new Promise(resolve => {
  * Ask the running API for something, without following redirects.
  *
  * @param {string} url - The URL to ask for
+ * @param {Record<string, string>} [headers] - Request headers
  * @returns {Promise<Object>} { status, location }
  */
-const get = (url: string): Promise<{ status?: number; location?: string }> => {
+const get = (
+  url: string,
+  headers: Record<string, string> = {}
+): Promise<{ status?: number; location?: string }> => {
   return new Promise((resolve, reject) => {
-    http.get(url, response => {
+    http.get(url, { headers }, response => {
       response.resume();
-      resolve({ status: response.statusCode, location: response.headers.location });
+      const result: { status?: number; location?: string } = {
+        status: response.statusCode,
+        location: response.headers.location
+      };
+      resolve(result);
     }).on('error', reject);
   });
 };
@@ -85,15 +93,37 @@ describe('api.start', () => {
     expect(console.warn).not.toHaveBeenCalledWith(expect.stringContaining('Warning: listening on'));
   });
 
-  test('exposed on purpose, it says so and prints a URL a browser can use', async () => {
+  test('exposed on purpose, every API route requires the printed capability', async () => {
     const api = freshApi();
 
     // What a bare --host resolves to
     const url = await api.start({ host: '0.0.0.0', port: 0 });
+    const accessUrl = new URL(url);
+    const token = new URLSearchParams(accessUrl.hash.slice(1)).get('ronsel-token');
 
-    expect(url).toMatch(/^http:\/\/localhost:\d+$/);
+    expect(accessUrl.hostname).toBe('localhost');
+    expect(accessUrl.port).toMatch(/^\d+$/);
+    expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('every network interface'));
     expect(console.log).toHaveBeenCalledWith(url);
+
+    // Neither a query copy of the fragment nor Express's case-insensitive
+    // route matching can bypass the shared authentication middleware.
+    await expect(get(`${accessUrl.origin}/api/applications`))
+      .resolves.toMatchObject({ status: 401 });
+    await expect(get(`${accessUrl.origin}/api/applications?ronsel-token=${token}`))
+      .resolves.toMatchObject({ status: 401 });
+    await expect(get(`${accessUrl.origin}/API/applications`))
+      .resolves.toMatchObject({ status: 401 });
+    await expect(get(`${accessUrl.origin}/api/applications`, { Authorization: 'Bearer wrong' }))
+      .resolves.toMatchObject({ status: 401 });
+
+    // The non-privileged bundle remains reachable so it can read the fragment
+    // and add the capability to API and socket requests.
+    expect((await get(`${accessUrl.origin}/`)).status).not.toBe(401);
+
+    await expect(get(`${accessUrl.origin}/api/not-a-route`, { Authorization: `Bearer ${token}` }))
+      .resolves.toEqual({ status: 404, location: undefined });
   });
 
   test('in development the browser is sent to Vite, which proxies back here', async () => {

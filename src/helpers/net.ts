@@ -15,9 +15,9 @@ import os from 'node:os';
 export const DEFAULT_PORT = 3001;
 
 /**
- * Loopback only. The API has no authentication of any kind and serves routes
- * that read the context's env files in the clear, so it is not something to
- * put on a network by accident -- only on purpose, with --host.
+ * Loopback only. Network mode is capability-protected, but its routes still
+ * control source and read environment values, so it is enabled only on
+ * purpose with --host.
  */
 export const DEFAULT_HOST = '127.0.0.1';
 
@@ -264,9 +264,9 @@ export const url = (
 /**
  * What to say when the server is not on loopback.
  *
- * There is no authentication anywhere in this API, and routes of it read the
- * context's env files, so "reachable from the network" is worth spelling out
- * rather than implying.
+ * Network listeners require the generated capability in the printed URL, but
+ * that capability grants control over source, runs and environment values, so
+ * "reachable from the network" is still worth spelling out.
  *
  * @param {string} host - The address the server is bound to
  * @returns {string|null} The warning, or null when there is nothing to warn about
@@ -276,7 +276,7 @@ export const exposureWarning = (host: string): string | null => {
 
   const where = isWildcard(host) ? 'every network interface' : host;
 
-  return `Warning: listening on ${where}, not just this machine. This API has no `
-    + 'authentication and serves the values of the context\'s env files, so anyone '
-    + 'who can reach the port can read them.';
+  return `Warning: listening on ${where}, not just this machine. Access requires `
+    + 'the generated token in the printed URL; anyone who has that URL can control '
+    + 'the context and read its environment values.';
 };
