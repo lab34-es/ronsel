@@ -117,6 +117,28 @@ export const contextApi = {
   diff: (path) => api.get('/api/context/git/diff', { params: { path } }),
 };
 
+// The context directory as a folder: every file and directory in it, whatever
+// it is for. Paths are relative to the context directory, forward slashes.
+export const filesApi = {
+  // What is directly inside each directory: { directories: { [path]: entries } }.
+  // The explorer asks for every folder it has open in one go.
+  list: (paths: string[] = ['']) => {
+    const query = new URLSearchParams();
+    paths.forEach((path) => query.append('path', path));
+    return api.get(`/api/context/files?${query}`);
+  },
+  // { path, size, content, binary, tooLarge }
+  read: (path: string) => api.get('/api/context/files/content', { params: { path } }),
+  save: (path: string, content: string) => api.put('/api/context/files/content', { path, content }),
+  // Fails with a 409 when the path is taken
+  create: (path: string, type: 'file' | 'folder', content = '') =>
+    api.post('/api/context/files', { path, type, content }),
+  rename: (from: string, to: string) => api.post('/api/context/files/rename', { from, to }),
+  // Answers with the path of the copy
+  duplicate: (path: string) => api.post('/api/context/files/duplicate', { path }),
+  remove: (path: string) => api.delete('/api/context/files', { params: { path } }),
+};
+
 export const environmentApi = {
   getAllPossible: () => api.get('/api/environment/all-possible'),
   // The env-files status: which .env files each application has, which are

@@ -16,8 +16,13 @@ import { environmentApi, flowsApi } from '@/services/api';
 import { useAppState } from '@/context/AppStateContext';
 import { useExecutions } from '@/context/ExecutionContext';
 import { useTheme } from '@/context/ThemeContext';
+import { announceFileWritten, onFileWritten } from '@/lib/files';
 import { MONACO_FONT_FAMILY } from '@/lib/monaco';
 import { useTabTitle } from '@/workspace/RoutePanel';
+
+// The name this page writes under: the code editor can have the same flow
+// open as a text file, and each tells the other when it saves
+const WRITER = 'flow-page';
 
 const RUN_STATUS_META = {
   starting: { label: 'Starting…', variant: 'info', Icon: Loader2, iconClass: 'animate-spin' },
@@ -142,6 +147,7 @@ export function FlowPage() {
         setSavedContent(content);
         setSaveState('saved');
         setSaveError(null);
+        announceFileWritten(`flows/${path}`, WRITER);
 
         // The sidebar shows the document's title, so it only has to hear
         // about the saves that changed it
@@ -177,6 +183,37 @@ export function FlowPage() {
       flush();
     };
   }, [flowPath, persist]);
+
+  /**
+   * The code editor of the Files view can have this same flow open as a text
+   * file, and it writes as it is typed in too. When it does, read the flow
+   * again -- quietly, the page stays as it is -- so that the next edit made
+   * here starts from what is on disk rather than undoing it. Unsaved edits of
+   * this page are the one thing that is never replaced.
+   */
+  useEffect(() => onFileWritten(WRITER, async (written) => {
+    const relativePath = relativePathRef.current;
+    if (!flowPath || !relativePath || written !== `flows/${relativePath}`) { return; }
+    if (draftRef.current !== savedRef.current) { return; }
+
+    try {
+      const response = await flowsApi.getUserFlow(flowPath);
+      const content = response.data.plainText || '';
+      // Typed in while the answer was on its way, or nothing new in it
+      if (draftRef.current !== savedRef.current || content === savedRef.current) { return; }
+
+      setFlowData(response.data);
+      setDraft(content);
+      savedRef.current = content;
+      setSavedContent(content);
+      parsedRef.current = content;
+      // The editor told the sidebar about the title it wrote
+      treeTitleRef.current = response.data.title || null;
+      historyRef.current = { entries: [content], index: 0, at: 0 };
+    } catch {
+      // Renamed or deleted since: the tab is about to follow, or to close
+    }
+  }), [flowPath]);
 
   /**
    * Keep the notebook honest while the document is written: the steps, the
@@ -353,6 +390,7 @@ export function FlowPage() {
         index: historyRef.current.index + 1,
         at: 0,
       };
+      announceFileWritten(`flows/${flowData.relativePath}`, WRITER);
       refreshTree();
     } catch (ex) {
       setSaveError(ex.response?.data?.error || ex.message);

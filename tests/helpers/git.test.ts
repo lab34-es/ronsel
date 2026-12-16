@@ -599,3 +599,74 @@ describe('diff', () => {
     }
   });
 });
+
+describe('ignored', () => {
+  test('names the paths .gitignore keeps out, as they were given', async () => {
+    write(repo, '.gitignore', 'node_modules/\n*.log\n/secrets\n');
+    write(repo, 'node_modules/dep/index.js', '');
+    write(repo, 'flows/a.md', '# a');
+    write(repo, 'flows/debug.log', '');
+    write(repo, 'secrets/local.env', 'A=1');
+
+    const ignored = await git.ignored(repo, [
+      'node_modules',
+      'node_modules/dep',
+      'flows',
+      'flows/a.md',
+      'flows/debug.log',
+      'secrets'
+    ]);
+
+    expect([...ignored].sort()).toEqual(['flows/debug.log', 'node_modules', 'node_modules/dep', 'secrets']);
+  });
+
+  test('answers relative to the directory it is asked in', async () => {
+    write(repo, '.gitignore', '*.log\n');
+    write(repo, 'ronsel/flows/debug.log', '');
+
+    const ignored = await git.ignored(path.join(repo, 'ronsel'), ['flows/debug.log', 'flows']);
+
+    expect([...ignored]).toEqual(['flows/debug.log']);
+  });
+
+  test('survives names with spaces and quotes', async () => {
+    write(repo, '.gitignore', '*.tmp\n');
+    write(repo, 'my "draft" file.tmp', '');
+
+    expect([...(await git.ignored(repo, ['my "draft" file.tmp']))]).toEqual(['my "draft" file.tmp']);
+  });
+
+  test('a tracked file is never ignored, whatever the patterns say', async () => {
+    write(repo, 'kept.log', 'x');
+    await git.run(['add', 'kept.log'], repo);
+    write(repo, '.gitignore', '*.log\n');
+
+    expect((await git.ignored(repo, ['kept.log'])).size).toBe(0);
+  });
+
+  test('nothing ignored, and nothing asked, are both an empty answer', async () => {
+    write(repo, 'a.md', '# a');
+
+    expect((await git.ignored(repo, ['a.md'])).size).toBe(0);
+    expect((await git.ignored(repo, [])).size).toBe(0);
+    expect((await git.ignored(repo, [''])).size).toBe(0);
+  });
+
+  test('outside a repository nothing is ignored, and nothing fails', async () => {
+    const plain = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'flows-plain-')));
+    const previous = process.env.GIT_CEILING_DIRECTORIES;
+    process.env.GIT_CEILING_DIRECTORIES = fs.realpathSync(os.tmpdir());
+
+    try {
+      expect((await git.ignored(plain, ['a.md'])).size).toBe(0);
+    }
+    finally {
+      process.env.GIT_CEILING_DIRECTORIES = previous;
+      fs.rmSync(plain, { recursive: true, force: true });
+    }
+  });
+
+  test('a directory that does not exist is not a failure either', async () => {
+    expect((await git.ignored(path.join(repo, 'nowhere'), ['a.md'])).size).toBe(0);
+  });
+});

@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import {
   AppWindow,
   FilePlus2,
+  Files,
   FolderPlus,
   FolderTree,
   GitBranch,
@@ -39,6 +40,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import FlowTree from '@/components/app-sidebar/FlowTree';
 import FlowDialogs from '@/components/app-sidebar/FlowDialogs';
 import ApplicationDialogs from '@/components/app-sidebar/ApplicationDialogs';
+import FilesPanel from '@/components/app-sidebar/FilesPanel';
 import GitPanel from '@/components/app-sidebar/GitPanel';
 import Brand from '@/components/shared/Brand';
 import StatusDot from '@/components/shared/StatusDot';
@@ -53,12 +55,21 @@ import { cn } from '@/lib/utils';
 // time it is asked to; the Test runs page has them all at once
 const SIDEBAR_RUNS = 10;
 
-// The sidebar has two views, and the buttons at its foot switch between them:
-// 'files' is what the context holds -- flows, test runs, applications -- and
-// 'git' is what git makes of it. Which one is showing is per person, per
-// machine, so it is remembered in the browser.
+// The sidebar has three views, and the buttons at its foot switch between
+// them: 'standard' is what the context means -- flows, test runs,
+// applications --, 'explorer' is the Files view, the context as the folder it
+// is, and 'git' is what git makes of it. Which one is showing is per person,
+// per machine, so it is remembered in the browser.
+//
+// The Files view is not stored as 'files': that is what the standard view
+// was called when there were two, and a browser that remembers it means that
+// one. Anything not recognised is the standard view.
+type SidebarView = 'standard' | 'explorer' | 'git';
 const VIEW_STORAGE_KEY = 'ronsel:sidebar-view';
-const storedView = () => (localStorage.getItem(VIEW_STORAGE_KEY) === 'git' ? 'git' : 'files');
+const storedView = (): SidebarView => {
+  const stored = localStorage.getItem(VIEW_STORAGE_KEY);
+  return stored === 'git' || stored === 'explorer' ? stored : 'standard';
+};
 
 /** One of the buttons at the foot of the sidebar; pressed while its view shows. */
 function ViewButton({ pressed, className, ...props }: React.ComponentProps<'button'> & { pressed: boolean }) {
@@ -83,7 +94,7 @@ export function AppSidebar() {
   const { tree, treeLoading, refreshTree, applications, applicationsLoading, testRuns, contextInfo } = useAppState();
 
   const [view, setView] = useState(storedView);
-  const showView = (next) => {
+  const showView = (next: SidebarView) => {
     setView(next);
     localStorage.setItem(VIEW_STORAGE_KEY, next);
   };
@@ -144,10 +155,10 @@ export function AppSidebar() {
         </button>
       </SidebarHeader>
 
-      {/* Both views stay mounted and the one not showing is only hidden: the
-          folders someone opened in the tree, and the commit message they were
-          writing, are still there when they come back. */}
-      <SidebarContent className={cn(view !== 'files' && 'hidden')}>
+      {/* Every view stays mounted and the ones not showing are only hidden:
+          the folders someone opened in a tree, and the commit message they
+          were writing, are still there when they come back. */}
+      <SidebarContent className={cn(view !== 'standard' && 'hidden')}>
         {/* ------------------------------ Flows ------------------------------ */}
         <SidebarGroup>
           {/* The label opens the whole flows directory as a table, the same
@@ -322,16 +333,25 @@ export function AppSidebar() {
         </SidebarGroup>
       </SidebarContent>
 
+      <FilesPanel active={view === 'explorer'} />
+
       <GitPanel active={view === 'git'} />
 
       {/* ------------------------- View switcher ------------------------- */}
       <SidebarFooter className="border-sidebar-border flex-row items-center gap-1 border-t px-3.5 py-1.5">
         <ViewButton
-          pressed={view === 'files'}
-          onClick={() => showView('files')}
+          pressed={view === 'standard'}
+          onClick={() => showView('standard')}
           title="Flows, test runs and applications"
         >
           <FolderTree /><span className="sr-only">Flows, test runs and applications</span>
+        </ViewButton>
+        <ViewButton
+          pressed={view === 'explorer'}
+          onClick={() => showView('explorer')}
+          title="Files: every file of the context directory"
+        >
+          <Files /><span className="sr-only">Files</span>
         </ViewButton>
         <ViewButton
           pressed={view === 'git'}

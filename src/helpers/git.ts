@@ -304,6 +304,41 @@ export const info = async (dir: string): Promise<GitInfo | null> => {
 };
 
 /**
+ * Which of these paths .gitignore keeps out of the repository, so a file
+ * explorer can grey them the way an editor does.
+ *
+ * One process answers for the whole list: the paths go in on stdin, NUL
+ * separated, and the ignored ones come back the same way. A tracked file is
+ * never reported, whatever the patterns say -- git does not ignore what it
+ * already tracks.
+ *
+ * Never rejects. Outside a repository, without git, or for a path git refuses
+ * to look at (one beyond a symbolic link), the honest answer is "none that we
+ * know of": nothing gets greyed, and nothing else depends on this.
+ *
+ * @param {string} dir - Directory the paths are relative to
+ * @param {string[]} paths - Paths to ask about
+ * @returns {Promise<Set<string>>} The ones that are ignored, as they were given
+ */
+export const ignored = (dir: string, paths: string[]): Promise<Set<string>> =>
+  new Promise((resolve) => {
+    const wanted = (paths || []).filter(Boolean);
+    if (!wanted.length) { return resolve(new Set()); }
+
+    const child = execFile(
+      'git',
+      ['check-ignore', '-z', '--stdin'],
+      { cwd: dir, maxBuffer: MAX_BUFFER },
+      // Exit code 1 only means "none of them": whatever was printed is the answer
+      (_error, stdout) => resolve(new Set(String(stdout || '').split('\0').filter(Boolean)))
+    );
+
+    // A git that died early (or was never there) closes the pipe under us
+    child.stdin?.on('error', () => undefined);
+    child.stdin?.end(`${wanted.join('\0')}\0`);
+  });
+
+/**
  * Pull the upstream branch, rebasing local commits on top so the history the
  * user sees stays the one they wrote, and stashing what is uncommitted so a
  * dirty working copy is not a reason to refuse.
