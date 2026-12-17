@@ -17,9 +17,11 @@
   <a href="https://github.com/lab34-es/ronsel/issues">Issues</a>
 </p>
 
-<a href=".github/screenshots/flow.webp">
-  <img src=".github/screenshots/flow.webp" alt="A flow after a run" width="900">
+<a href=".github/videos/create-flow.mp4">
+  <img src=".github/videos/create-flow.webp" alt="Building a coffee checkout flow with a Mermaid diagram and two /step commands. The browser uses a product name from a database lookup. The recording shows why the order total failed the test." width="900">
 </a>
+
+[Watch the 49-second walkthrough (MP4)](.github/videos/create-flow.mp4)
 
 </div>
 
