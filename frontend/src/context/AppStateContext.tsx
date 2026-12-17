@@ -15,6 +15,7 @@ const GIT_POLL_MS = 15000;
 export function AppStateProvider({ children }) {
   const [tree, setTree] = useState<any[]>([]);
   const [treeLoading, setTreeLoading] = useState(true);
+  const [replacers, setReplacers] = useState<string[]>([]);
   const [applications, setApplications] = useState<any[]>([]);
   // Bumped every time the applications are re-read. A page showing one of
   // them keeps its own copy, fetched when it opened: this is what tells it
@@ -102,6 +103,9 @@ export function AppStateProvider({ children }) {
   }, []);
 
   useEffect(() => {
+    flowsApi.replacers().then(({ data }) => setReplacers(data)).catch((error) => {
+      console.error('Error loading replacer names:', error);
+    });
     refreshTree();
     refreshApplications();
     refreshEnvironments();
@@ -147,6 +151,7 @@ export function AppStateProvider({ children }) {
       treeLoading,
       refreshTree,
       applications,
+      replacers,
       applicationsLoading,
       applicationsRevision,
       refreshApplications,
@@ -160,7 +165,7 @@ export function AppStateProvider({ children }) {
       testRuns,
       refreshTestRuns,
     }),
-    [tree, treeLoading, refreshTree, applications, applicationsLoading, applicationsRevision, refreshApplications, environments, environment, setEnvironment, refreshEnvironments, contextInfo, refreshContext, gitIndex, testRuns, refreshTestRuns]
+    [tree, treeLoading, refreshTree, replacers, applications, applicationsLoading, applicationsRevision, refreshApplications, environments, environment, setEnvironment, refreshEnvironments, contextInfo, refreshContext, gitIndex, testRuns, refreshTestRuns]
   );
 
   return <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>;

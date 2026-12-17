@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, GripVertical, Plus, Trash2 } from 'lucide-react';
 
 import Markdown from '@/components/shared/Markdown';
@@ -23,7 +23,10 @@ import {
   withFenceBody,
   withStepEnabled,
 } from '@/lib/markdown-blocks';
-import { type SlashCommand, expandTemplate, filterSlashCommands } from '@/lib/slash-commands';
+import { useAppState } from '@/context/AppStateContext';
+import { suggestStep } from '@/lib/step-suggestions';
+import { stepCommands } from '@/lib/step-commands';
+import { type SlashCommand, detectSlash, expandTemplate, filterSlashCommands } from '@/lib/slash-commands';
 
 /** What the block editor needs to draw a step cell and its execution output. */
 export interface StepBinding {
@@ -75,13 +78,6 @@ const caretInTemplate = (text: string, offset: number): number => {
 /** True when the event target is the block wrapper itself, not its contents. */
 const isBlockElement = (target: EventTarget | null, id: string): boolean =>
   target instanceof HTMLElement && target.dataset.blockId === id;
-
-/** The "/…" being typed right before the caret, if any. */
-const detectSlash = (source: string, caret: number): { start: number; query: string } | null => {
-  const match = /(?:^|[\s>([{])\/([^\s/]{0,24})$/.exec(source.slice(0, caret));
-  if (!match) return null;
-  return { start: caret - match[1].length - 1, query: match[1] };
-};
 
 /** Viewport coordinates of the line the caret is on, to hang the menu from. */
 const caretPosition = (textarea: HTMLTextAreaElement, caret: number): { top: number; left: number } => {
@@ -166,6 +162,8 @@ const RenderedBlock = React.memo(function RenderedBlock({ text }: { text: string
 export function BlockEditor({
   value, onChange, resolveStep, onAnswerInput, title, renderProperties,
 }: BlockEditorProps) {
+  const { applications, applicationsLoading, replacers } = useAppState();
+  const methods = useMemo(() => stepCommands(applications), [applications]);
   const [doc, setDoc] = useState(() => parseDocument(value));
   const [editingId, setEditingId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -179,6 +177,8 @@ export function BlockEditor({
     index: number;
     position: { top: number; left: number };
   } | null>(null);
+  const query = slash?.query;
+  const matches = useMemo(() => query === undefined ? [] : filterSlashCommands(query, methods), [query, methods]);
   // The block being dragged by its grip, and where it would land if dropped
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropAt, setDropAt] = useState<{ id: string; where: 'above' | 'below' } | null>(null);
@@ -381,8 +381,12 @@ export function BlockEditor({
   const moveTo = useCallback((index: number, where: 'start' | 'end') => {
     const target = docRef.current.blocks[index];
     if (!target) return;
+    if (pendingRef.current && pendingRef.current !== target.id) {
+      const { blocks, removed } = dropPending(docRef.current.blocks);
+      if (removed >= 0) stage(blocks);
+    }
     startEdit(target.id, where === 'end' ? sourceOf(target).length : 0);
-  }, [startEdit]);
+  }, [dropPending, stage, startEdit]);
 
   /**
    * Reorder: take the block at `from` out and put it back in at `to`. The
@@ -531,6 +535,9 @@ export function BlockEditor({
       blocks[index] = withSource(block, head + template + tail);
       commit(blocks);
       startEdit(block.id, head.length + templateCaret);
+      if (command.id === 'find-step') {
+        setSlash({ ...open, query: template.slice(1), index: 0 });
+      }
       return;
     }
 
@@ -597,7 +604,7 @@ export function BlockEditor({
     }
 
     const hit = detectSlash(source, caret);
-    if (!hit || !filterSlashCommands(hit.query).length) {
+    if (!hit || (!/^step /i.test(hit.query) && !filterSlashCommands(hit.query, methods).length)) {
       setSlash(null);
       return;
     }
@@ -611,7 +618,7 @@ export function BlockEditor({
         ? caretPosition(textareaRef.current, caret)
         : { top: 0, left: 0 },
     });
-  }, [commit]);
+  }, [commit, methods]);
 
   const handleEnter = useCallback((index: number, source: string, caret: number, kind: BlockKind) => {
     const lineStart = source.lastIndexOf('\n', caret - 1) + 1;
@@ -724,7 +731,11 @@ export function BlockEditor({
 
     // While the menu is open it owns the keys that drive it
     if (slash && slash.blockId === block.id) {
-      const matches = filterSlashCommands(slash.query);
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setSlash(null);
+        return;
+      }
       if (matches.length) {
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
           event.preventDefault();
@@ -737,11 +748,9 @@ export function BlockEditor({
           applyCommand(matches[slash.index] || matches[0], index);
           return;
         }
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          setSlash(null);
-          return;
-        }
+      } else if (event.key === 'Enter' || event.key === 'Tab') {
+        event.preventDefault();
+        return;
       }
     }
 
@@ -780,6 +789,18 @@ export function BlockEditor({
       return;
     }
 
+    if (kind === 'step' && event.key === 'ArrowDown' && start === end
+      && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey
+      && source.indexOf('\n', start) === -1) {
+      event.preventDefault();
+      const next = docRef.current.blocks[index + 1];
+      // The next step's textarea starts inside its fence. Leave a place to
+      // write outside it, just as we do at the end of the document.
+      if (!next || isStepBlock(next)) insertBlockAt(index + 1);
+      else moveTo(index + 1, 'start');
+      return;
+    }
+
     if (start === end && (event.key === 'ArrowDown' || event.key === 'ArrowRight')) {
       const atEnd = event.key === 'ArrowRight'
         ? start === source.length
@@ -795,7 +816,7 @@ export function BlockEditor({
       event.preventDefault();
       insertAt(index, start, '  ');
     }
-  }, [applyCommand, handleBackspace, handleDelete, handleEnter, insertAt, insertBlockAt, moveTo, slash, stopEdit]);
+  }, [applyCommand, handleBackspace, handleDelete, handleEnter, insertAt, insertBlockAt, matches, moveTo, slash, stopEdit]);
 
   /** Keys that reach a block nobody is typing in — a selected step, say. */
   const handleBlockKeyDown = useCallback((
@@ -1004,6 +1025,10 @@ export function BlockEditor({
       key={`${block.id}-${caret.token}`}
       textareaRef={textareaRef}
       value={sourceOf(block)}
+      suggest={kind === 'step' ? (body, at, explicit) => {
+        const previous = doc.blocks.slice(0, index).filter(isStepBlock).map(item => stepBody(item.text));
+        return suggestStep(body, at, previous, { applications, replacers }, explicit);
+      } : undefined}
       initialCaret={caret.offset}
       placeholder={kind === 'paragraph' ? 'Write, or press / for headings, callouts and steps…' : undefined}
       className={kind === 'step' || kind === 'code' ? 'flow-block-source-mono' : undefined}
@@ -1125,7 +1150,8 @@ export function BlockEditor({
 
       {slash && (
         <SlashMenu
-          commands={filterSlashCommands(slash.query)}
+          commands={matches}
+          emptyMessage={applicationsLoading ? 'Loading methods…' : 'No matching methods'}
           activeIndex={slash.index}
           position={slash.position}
           onHover={(index) => setSlash((current) => (current ? { ...current, index } : current))}

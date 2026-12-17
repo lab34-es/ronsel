@@ -24,6 +24,7 @@ const GIT_TIMEOUT = 120000;
 // API methods
 export const flowsApi = {
   list: () => api.get('/api/flows'),
+  replacers: () => api.get<string[]>('/api/flows/replacers'),
   tree: () => api.get('/api/flows/tree'),
   parse: (value) => api.post('/api/flows/parse', { value }),
   createAI: (prompt) =>

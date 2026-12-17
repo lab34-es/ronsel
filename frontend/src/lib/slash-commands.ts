@@ -27,13 +27,14 @@ export interface SlashCommand {
   group: string;
   mode: SlashMode;
   /** Markdown template. `$|` marks the caret, and is removed on insert. */
-  template: string;
+  template: string | (() => { text: string; caret: number });
   /** Extra words the entry answers to, beyond its own label. */
   keywords?: string[];
 }
 
 /** Where the caret goes inside a template, and the template without the marker. */
-export const expandTemplate = (template: string): { text: string; caret: number } => {
+export const expandTemplate = (template: SlashCommand['template']): { text: string; caret: number } => {
+  if (typeof template === 'function') return template();
   const caret = template.indexOf('$|');
   if (caret === -1) return { text: template, caret: template.length };
   return { text: template.replace('$|', ''), caret };
@@ -41,6 +42,15 @@ export const expandTemplate = (template: string): { text: string; caret: number 
 
 export const SLASH_COMMANDS: SlashCommand[] = [
   /* ------------------------------- Flow -------------------------------- */
+  {
+    id: 'find-step',
+    icon: 'search',
+    label: 'Find step',
+    hint: 'Application or method',
+    group: 'Flow',
+    mode: 'inline',
+    template: '/step ',
+  },
   {
     id: 'step',
     icon: 'play',
@@ -167,26 +177,31 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   },
 ];
 
-/**
- * The entries a query matches, in menu order.
- *
- * Matching is a plain substring test over the label, the group and the
- * keywords: "cal" finds every callout, "warn" finds the warning one, and an
- * empty query lists everything.
- *
- * @param {string} query - What was typed after the slash
- * @returns {SlashCommand[]} The matching commands
- */
-export const filterSlashCommands = (query: string): SlashCommand[] => {
+// Only the explicit /step search accepts spaces. Ordinary slash commands
+// still end at the first space, so prose can continue normally.
+export const detectSlash = (source: string, caret: number) => {
+  const match = /(?:^|[\s>([{])\/(step [^\n/]*|[^\s/]*)$/i.exec(source.slice(0, caret));
+  return match ? { start: caret - match[1].length - 1, query: match[1] } : null;
+};
+
+export const filterSlashCommands = (query: string, methods: SlashCommand[] = []): SlashCommand[] => {
+  const search = /^step /i.test(query);
   const needle = query.trim().toLowerCase();
   if (!needle) return SLASH_COMMANDS;
 
-  return SLASH_COMMANDS.filter((command) => {
+  const commands = search ? [] : SLASH_COMMANDS.filter((command) => {
     const haystack = [command.label, command.group, command.hint, ...(command.keywords || [])]
       .join(' ')
       .toLowerCase();
     return haystack.includes(needle);
   });
+
+  const words = (search ? query.slice(5).trim().toLowerCase() : needle).split(/\s+/);
+  const matches = methods.filter(({ label, hint }) => {
+    const name = (hint + '.' + label).toLowerCase();
+    return words.every((word) => name.includes(word));
+  });
+  return [...commands, ...matches];
 };
 
 export default SLASH_COMMANDS;

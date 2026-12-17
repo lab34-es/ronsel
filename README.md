@@ -30,6 +30,26 @@ you actually run: HTTP APIs, MQTT topics, Kafka events, PostgreSQL and MySQL
 databases and web applications. You can run flow from the web UI while you are writing
 it, from the CLI on your machine, and unattended in your CI/CD pipelines.
 
+## Table of contents
+
+- [How flows work](#how-flows-work)
+- [Building blocs](#building-blocs)
+- [Screenshots](#screenshots)
+- [Features](#features)
+- [Install](#install)
+- [Usage](#usage)
+  - [Where it listens, and what it opens](#where-it-listens-and-what-it-opens)
+  - [In VS Code](#in-vs-code)
+  - [With a coding agent](#with-a-coding-agent)
+- [Documentation](#documentation)
+- [Development](#development)
+  - [Quality gates](#quality-gates)
+  - [Ronsel tests itself](#ronsel-tests-itself)
+  - [Dependency pinning](#dependency-pinning)
+- [License](#license)
+
+## How flows work
+
 A flow is a **Markdown document**. You write whatever you want — headings,
 prose, notes — and mark the executable parts as ` ```step ` code blocks. Run
 it, and the request, response, assertions and timings of each step appear right
@@ -75,6 +95,32 @@ flowchart LR
   B -->|No| D[Return invoice]
 ```
 ````
+
+## Building blocs
+
+Anyone on the team can add a step to a flow without knowing the YAML syntax.
+In **Document** view, type `/step` on a new line and press **Enter** to
+browse the available applications and methods. If you already know what
+you want, type `/step calculator add` to narrow the list in one go.
+
+Select **add** from **calculator** and press **Enter**. Ronsel inserts the
+whole step, including the required fields, and puts the cursor in the first
+one. Here’s the step with `a` and `b` filled in.
+
+````markdown
+```step
+application: calculator
+method: add
+parameters:
+  body:
+    a: 2
+    b: 40
+```
+````
+
+Click **Run** to see `42` below the step. The example calculator works
+offline. To add another step, press **↓** on the last line to move out of
+the block, then type `/step` again.
 
 ## Screenshots
 

@@ -9,6 +9,7 @@ jest.mock('../../src/helpers/paths', () => ({
   contextDir: async (parts) => require('path').join(CONTEXT, ...(parts || []))
 }));
 
+import * as validate from '../../src/helpers/validate';
 import * as apps from '../../src/helpers/applications';
 
 const appsDir = path.join(CONTEXT, 'applications');
@@ -62,18 +63,22 @@ beforeEach(() => {
 afterAll(() => fs.rmSync(CONTEXT, { recursive: true, force: true }));
 
 describe('applications.handler', () => {
-  test('describes itself, exposing the body and query schemas', () => {
-    const bodySchema = { type: 'object' };
-    const querySchema = { type: 'object' };
-    const bodyValidator: any = () => {}; bodyValidator.schemaType = 'body'; bodyValidator.schema = bodySchema;
-    const queryValidator: any = () => {}; queryValidator.schemaType = 'query'; queryValidator.schema = querySchema;
-
-    const fn = apps.handler([bodyValidator, queryValidator, () => 'done'], 'add');
+  test('describes all four validation schemas for step insertion', () => {
+    const schemas = {
+      body: { required: ['name'] },
+      query: { required: ['page'] },
+      params: { required: ['id'] },
+      headers: { required: ['token'] }
+    };
+    const fn = apps.handler([
+      validate.body(schemas.body), validate.query(schemas.query),
+      validate.params(schemas.params), validate.headers(schemas.headers), () => 'done'
+    ], 'add');
 
     expect(fn('describe', null, null)).toEqual({
       name: 'add',
       description: null,
-      parameters: { body: bodySchema, query: querySchema }
+      parameters: schemas
     });
   });
 

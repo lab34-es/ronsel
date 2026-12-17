@@ -37,6 +37,13 @@ defineRoutes(app);
 
 beforeEach(() => jest.clearAllMocks());
 
+test('the editor receives only the names of built-in replacers', async () => {
+  const res = await request(app).get('/api/flows/replacers');
+  expect(res.status).toBe(200);
+  expect(res.body).toEqual(expect.arrayContaining(['randomName', 'uuid']));
+  expect(res.body.every(name => typeof name === 'string')).toBe(true);
+});
+
 describe('GET /api/flows', () => {
   test('returns the list', async () => {
     (flows.list as jest.Mock).mockResolvedValue([{ name: 'a.md' }]);

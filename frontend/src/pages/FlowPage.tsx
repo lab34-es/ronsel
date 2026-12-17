@@ -17,6 +17,7 @@ import { useAppState } from '@/context/AppStateContext';
 import { useExecutions } from '@/context/ExecutionContext';
 import { useTheme } from '@/context/ThemeContext';
 import { announceFileWritten, onFileWritten } from '@/lib/files';
+import { mountStepSuggestions } from '@/lib/monaco-step-suggestions';
 import { MONACO_FONT_FAMILY } from '@/lib/monaco';
 import { useTabTitle } from '@/workspace/RoutePanel';
 
@@ -45,7 +46,9 @@ export function FlowPage() {
   const [searchParams] = useSearchParams();
   const flowPath = searchParams.get('path');
 
-  const { environment, refreshTree } = useAppState();
+  const { environment, refreshTree, applications, replacers } = useAppState();
+  const catalog = useRef({ applications, replacers });
+  useEffect(() => { catalog.current = { applications, replacers }; }, [applications, replacers]);
   const { executions, startRun, clearRun, answerInput, anyRunning } = useExecutions();
   const { theme } = useTheme();
 
@@ -604,10 +607,12 @@ export function FlowPage() {
           <Editor
             height="100%"
             language="markdown"
+            onMount={(editor, monaco) => mountStepSuggestions(editor, monaco, () => catalog.current)}
             theme={theme === 'dark' ? 'lab34-dark' : 'lab34-light'}
             value={draft}
             onChange={(value) => applyEdit(value ?? '')}
             options={{
+              inlineSuggest: { enabled: true },
               minimap: { enabled: false },
               fontFamily: MONACO_FONT_FAMILY,
               fontSize: 13,
