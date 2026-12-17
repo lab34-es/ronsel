@@ -62,6 +62,20 @@ test:
 ```
 ````
 
+To add a diagram, type `/mermaid` in the Document view or write a fenced
+`mermaid` block in the flow. Diagrams render in the editor and saved test
+runs without adding executable steps. Click a diagram in the editor to
+change its source.
+
+````markdown
+```mermaid
+flowchart LR
+  A[Request invoice] --> B{Customer flagged?}
+  B -->|Yes| C[Return 404]
+  B -->|No| D[Return invoice]
+```
+````
+
 ## Screenshots
 
 | Home | Folder | AI create | AI edit | Settings |
