@@ -18,10 +18,10 @@
 </p>
 
 <a href=".github/videos/create-flow.mp4">
-  <img src=".github/videos/create-flow.webp" alt="Building a coffee checkout flow with a Mermaid diagram and two /step commands. The browser uses a product name from a database lookup. The recording shows why the order total failed the test." width="900">
+  <img src=".github/videos/create-flow.webp" alt="Documenting a coffee checkout flow, adding database and browser steps with /step, and tracing a missing €4 discount in the checkout recording." width="900">
 </a>
 
-[Watch the 49-second walkthrough (MP4)](.github/videos/create-flow.mp4)
+[Watch the walkthrough (MP4)](.github/videos/create-flow.mp4) · [Read the coffee checkout flow](.github/videos/coffee-checkout.md)
 
 </div>
 
