@@ -56,6 +56,7 @@
     "ajv": "8.20.0",
     "avsc": "5.7.9",
     "axios": "1.22.0",
+    "chokidar": "4.0.3",
     "cli-highlight": "2.1.11",
     "colors": "1.4.0",
     "cors": "2.8.6",

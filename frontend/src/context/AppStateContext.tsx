@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 
 import { flowsApi, applicationsApi, environmentApi, contextApi, testRunsApi } from '@/services/api';
 import { socket } from '@/services/socket';
+import { announceFileWritten, isAtOrUnder } from '@/lib/files';
 import { indexChanges, scopedStatus } from '@/lib/git';
 
 const AppStateContext = createContext<any>(null);
@@ -120,6 +121,35 @@ export function AppStateProvider({ children }) {
     socket.on('testrun:update', onUpdate);
     return () => { socket.off('testrun:update', onUpdate); };
   }, [refreshTestRuns]);
+
+  // Reload open editors immediately. Refresh each affected list just once per
+  // batch. A reconnect may have missed changes anywhere in the context.
+  useEffect(() => {
+    const onChanged = (paths: string[]) => {
+      const touches = (folder: string) => paths.some(path => isAtOrUnder(path, folder));
+      for (const path of paths) { announceFileWritten(path, 'disk'); }
+      if (touches('flows')) { refreshTree(); }
+      else { refreshContext(); }
+      if (touches('applications')) {
+        refreshApplications();
+        refreshEnvironments();
+      }
+      if (touches('test-runs')) { refreshTestRuns(); }
+    };
+    const onReconnect = () => {
+      announceFileWritten('*', 'disk');
+      refreshTree();
+      refreshApplications();
+      refreshEnvironments();
+      refreshTestRuns();
+    };
+    socket.on('context:changed', onChanged);
+    socket.io.on('reconnect', onReconnect);
+    return () => {
+      socket.off('context:changed', onChanged);
+      socket.io.off('reconnect', onReconnect);
+    };
+  }, [refreshTree, refreshContext, refreshApplications, refreshEnvironments, refreshTestRuns]);
 
   // Poll while the tab is in front, and catch up as soon as it comes back:
   // a background tab has nobody looking at its file decorations.

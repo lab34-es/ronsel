@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import {
   AppWindow,
+  Bot,
   FilePlus2,
   Files,
   FolderPlus,
@@ -40,6 +41,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import FlowTree from '@/components/app-sidebar/FlowTree';
 import FlowDialogs from '@/components/app-sidebar/FlowDialogs';
 import ApplicationDialogs from '@/components/app-sidebar/ApplicationDialogs';
+import AgentsPanel from './AgentsPanel';
 import FilesPanel from '@/components/app-sidebar/FilesPanel';
 import GitPanel from '@/components/app-sidebar/GitPanel';
 import Brand from '@/components/shared/Brand';
@@ -55,20 +57,20 @@ import { cn } from '@/lib/utils';
 // time it is asked to; the Test runs page has them all at once
 const SIDEBAR_RUNS = 10;
 
-// The sidebar has three views, and the buttons at its foot switch between
+// The sidebar has four views, and the buttons at its foot switch between
 // them: 'standard' is what the context means -- flows, test runs,
 // applications --, 'explorer' is the Files view, the context as the folder it
-// is, and 'git' is what git makes of it. Which one is showing is per person,
+// is, 'git' shows changes and 'agents' opens the local chats. Which one is showing is per person,
 // per machine, so it is remembered in the browser.
 //
 // The Files view is not stored as 'files': that is what the standard view
 // was called when there were two, and a browser that remembers it means that
 // one. Anything not recognised is the standard view.
-type SidebarView = 'standard' | 'explorer' | 'git';
+type SidebarView = 'standard' | 'explorer' | 'git' | 'agents';
 const VIEW_STORAGE_KEY = 'ronsel:sidebar-view';
 const storedView = (): SidebarView => {
   const stored = localStorage.getItem(VIEW_STORAGE_KEY);
-  return stored === 'git' || stored === 'explorer' ? stored : 'standard';
+  return stored === 'agents' || stored === 'git' || stored === 'explorer' ? stored : 'standard';
 };
 
 /** One of the buttons at the foot of the sidebar; pressed while its view shows. */
@@ -335,6 +337,8 @@ export function AppSidebar() {
 
       <FilesPanel active={view === 'explorer'} />
 
+      <AgentsPanel active={view === 'agents'} />
+
       <GitPanel active={view === 'git'} />
 
       {/* ------------------------- View switcher ------------------------- */}
@@ -366,6 +370,9 @@ export function AppSidebar() {
           {changes > 0 && (
             <span className="bg-warning absolute top-0.5 right-0.5 size-1.5 rounded-full" />
           )}
+        </ViewButton>
+        <ViewButton pressed={view === 'agents'} onClick={() => showView('agents')} title="AI agents">
+          <Bot /><span className="sr-only">AI agents</span>
         </ViewButton>
       </SidebarFooter>
 

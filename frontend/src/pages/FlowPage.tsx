@@ -187,36 +187,41 @@ export function FlowPage() {
     };
   }, [flowPath, persist]);
 
-  /**
-   * The code editor of the Files view can have this same flow open as a text
-   * file, and it writes as it is typed in too. When it does, read the flow
-   * again -- quietly, the page stays as it is -- so that the next edit made
-   * here starts from what is on disk rather than undoing it. Unsaved edits of
-   * this page are the one thing that is never replaced.
-   */
-  useEffect(() => onFileWritten(WRITER, async (written) => {
-    const relativePath = relativePathRef.current;
-    if (!flowPath || !relativePath || written !== `flows/${relativePath}`) { return; }
-    if (draftRef.current !== savedRef.current) { return; }
+  // The Files editor and external writers (including agents) share this
+  // notification. Never replace a draft or apply an older read after a new one.
+  useEffect(() => {
+    let revision = 0;
+    const unsubscribe = onFileWritten(WRITER, async (written) => {
+      const relativePath = relativePathRef.current;
+      if (!flowPath || !relativePath || (written !== '*' && written !== `flows/${relativePath}`)) { return; }
+      const current = ++revision;
+      const previous = savedRef.current;
+      if (draftRef.current !== previous) { return; }
 
-    try {
-      const response = await flowsApi.getUserFlow(flowPath);
-      const content = response.data.plainText || '';
-      // Typed in while the answer was on its way, or nothing new in it
-      if (draftRef.current !== savedRef.current || content === savedRef.current) { return; }
+      try {
+        const response = await flowsApi.getUserFlow(flowPath);
+        if (current !== revision || draftRef.current !== previous || savedRef.current !== previous) { return; }
+        setLoadError(null);
+        const content = response.data.plainText || '';
+        if (content === previous) { return; }
 
-      setFlowData(response.data);
-      setDraft(content);
-      savedRef.current = content;
-      setSavedContent(content);
-      parsedRef.current = content;
-      // The editor told the sidebar about the title it wrote
-      treeTitleRef.current = response.data.title || null;
-      historyRef.current = { entries: [content], index: 0, at: 0 };
-    } catch {
-      // Renamed or deleted since: the tab is about to follow, or to close
-    }
-  }), [flowPath]);
+        setFlowData(response.data);
+        draftRef.current = savedRef.current = parsedRef.current = content;
+        setDraft(content);
+        setSavedContent(content);
+        treeTitleRef.current = response.data.title || null;
+        parsedTitleRef.current = undefined;
+        historyRef.current = { entries: [content], index: 0, at: 0 };
+        setSaveState('idle');
+        setSaveError(null);
+      } catch (ex) {
+        if (ex.response?.status === 404 && current === revision && draftRef.current === previous && savedRef.current === previous) {
+          setLoadError(ex.response.data?.error || ex.message);
+        }
+      }
+    });
+    return () => { revision++; unsubscribe(); };
+  }, [flowPath]);
 
   /**
    * Keep the notebook honest while the document is written: the steps, the
@@ -230,6 +235,7 @@ export function FlowPage() {
       parsedRef.current = draft;
       try {
         const parsed = await flowsApi.parse(draft);
+        if (draft !== draftRef.current) { return; }
         parsedTitleRef.current = parsed.data.title || null;
         setFlowData((current) => (current ? {
           ...current,

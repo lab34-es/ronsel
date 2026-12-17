@@ -10,10 +10,13 @@ import defineRoutes from './routes';
 import * as ioHelper from '../helpers/io';
 import * as netHelper from '../helpers/net';
 import * as authHelper from '../helpers/auth';
+import { watchContext } from '../helpers/contextWatcher';
+import { contextRoot } from '../helpers/paths';
 import * as bootstrap from '../helpers/bootstrap';
 
 // Built by `start`, once the address is known: the origins it allows are the
 // ones the chosen port makes true. Kept here so `stop` can close it
+let watcher: ReturnType<typeof watchContext> | undefined;
 let socketIO: ReturnType<typeof ioHelper.io> | undefined;
 
 /**
@@ -58,6 +61,8 @@ export const start = async (
 
   // Seed bundled example applications and flows on first run
   await bootstrap.ensureDefaults();
+
+  watcher = watchContext(await contextRoot(), paths => socketIO?.emit('context:changed', paths));
 
   // Same-origin and curl-style requests carry no Origin header and pass;
   // cross-origin browser requests are only allowed from the tool's own UIs
@@ -157,9 +162,11 @@ export const start = async (
  * @returns {Promise<void>} Resolved once nothing is listening
  */
 export const stop = (): Promise<void> => new Promise(resolve => {
+  const closed = watcher?.close();
+  watcher = undefined;
   const done = () => {
     console.log('Server stopped');
-    resolve();
+    resolve(closed);
   };
 
   if (socketIO) {

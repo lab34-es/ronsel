@@ -1,3 +1,4 @@
+import agents from './agents';
 import flows from './flows';
 import applications from './applications';
 import environment from './environment';
@@ -22,5 +23,6 @@ export default (app) => {
   app.use('/api/applications', applications);
   app.use('/api/environment', environment);
   app.use('/api/settings', settings);
+  app.use('/api/agents', agents);
   app.use('/api/context', contextRoutes);
 };
