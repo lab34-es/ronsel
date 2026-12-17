@@ -1,0 +1,45 @@
+device: Desktop Chrome
+launchOptions:
+  headless: true
+steps:
+  - method: goto
+    parameters:
+      url: "{{ parameters.query.url }}"
+  - method: type
+    parameters:
+      selector: "#coffee"
+      text: "{{ parameters.body.product }}"
+      delay: 100
+  - method: waitForTimeout
+    parameters:
+      time: 350
+  - method: type
+    parameters:
+      selector: "#qty"
+      text: "{{ parameters.body.quantity }}"
+      delay: 170
+  - method: waitForTimeout
+    parameters:
+      time: 450
+  - method: type
+    parameters:
+      selector: "#customer"
+      text: "{{ parameters.body.customer }}"
+      delay: 170
+  - method: waitForTimeout
+    parameters:
+      time: 1000
+  - method: click
+    parameters:
+      selector: "#confirm"
+  - method: waitForTimeout
+    parameters:
+      time: 3700
+  - method: screenshot
+    parameters:
+      name: Order confirmed
+  - method: scrape
+    parameters:
+      total:
+        selector: "#total"
+        output: number

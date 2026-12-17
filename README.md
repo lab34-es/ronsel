@@ -18,7 +18,7 @@
 </p>
 
 <a href=".github/videos/create-flow.mp4">
-  <img src=".github/videos/create-flow.webp" alt="Documenting a coffee checkout flow, adding database and browser steps with /step, and tracing a missing €4 discount in the checkout recording." width="900">
+  <img src=".github/videos/create-flow.webp" alt="Creating a Coffee checkout flow with Codex in Ronsel, running the generated E2E test, and using a screenshot and browser recording to trace a missing €4 pickup discount." width="900">
 </a>
 
 [Watch the walkthrough (MP4)](.github/videos/create-flow.mp4) · [Read the coffee checkout flow](.github/videos/coffee-checkout.md)

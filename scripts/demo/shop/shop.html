@@ -1,0 +1,190 @@
+<!doctype html><meta charset="utf-8" /><title>Forma Coffee</title>
+<style>
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    background: #f8f6ee;
+    color: #173b32;
+    font: 24px Arial;
+    margin: 0;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 0 6%;
+    padding: 28px 0;
+    border-bottom: 1px solid #bbbbaa;
+    font-size: 20px;
+  }
+  b {
+    font: bold 34px Georgia;
+    letter-spacing: -1px;
+  }
+  main {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 88%;
+    margin: 4% auto;
+    align-items: center;
+    gap: 6%;
+  }
+  aside {
+    background: #f4c778;
+    height: 500px;
+    display: grid;
+    place-items: center;
+    border-radius: 20px;
+  }
+  article {
+    width: 243px;
+    height: 345px;
+    background: #205448;
+    color: #ffefc3;
+    box-shadow: 15px 20px 20px #84551d55;
+    text-align: center;
+    padding: 30px 0;
+    border-top: 16px double #183f31;
+    border-bottom: 14px solid #173b32;
+    transform: rotate(-8deg);
+    font: italic 59px Georgia;
+  }
+  i {
+    display: block;
+    width: 130px;
+    height: 130px;
+    margin: 17px auto;
+    background: linear-gradient(155deg, #ffdf81 48%, #ef8455 48% 61%, #ce5934 61%);
+    border-radius: 100%;
+  }
+  small {
+    display: block;
+    letter-spacing: 3px;
+    font: bold 16px Arial;
+    letter-spacing: 3px;
+  }
+  h1 {
+    font: 58px Georgia;
+    margin: 18px 0;
+    letter-spacing: -2px;
+  }
+  p {
+    line-height: 1.55;
+  }
+  button,
+  input {
+    font: inherit;
+    width: 100%;
+    border-radius: 12px;
+    padding: 20px;
+    border: 1px solid #73837c;
+    margin-top: 12px;
+  }
+  button {
+    background: #173b32;
+    color: white;
+    font-weight: bold;
+    cursor: pointer;
+  }
+  button:hover {
+    background: #307564;
+  }
+  strong {
+    display: block;
+    font: 50px/90px Arial;
+    border-radius: 100%;
+    background: #c9e8ba;
+    text-align: center;
+    width: 90px;
+  }
+  section {
+    animation: appear 0.24s ease-out;
+  }
+  @keyframes appear {
+    from {
+      transform: translateY(12px);
+      opacity: 0;
+    }
+  }
+  input {
+    font-size: 34px;
+    padding: 12px 18px;
+    font-weight: 600;
+    color: #173b32;
+    margin: 6px 0 16px;
+  }
+  input:focus {
+    outline: 3px solid #229567;
+  }
+  label {
+    font-size: 24px;
+  }
+  button {
+    font-size: 30px;
+    margin-top: 8px;
+  }
+  article small {
+    font-size: 17px;
+  }
+  p {
+    font-size: 34px;
+  }
+  #charge {
+    font-size: 44px;
+    font-weight: bold;
+  }
+  header {
+    padding: 21px 0;
+  }
+  main {
+    margin: 3% auto;
+  }
+  h1 {
+    font-size: 52px;
+    margin: 12px 0 20px;
+  }
+</style>
+<header><b>Forma Coffee</b><span>Roasted in small batches</span></header>
+<main>
+  <aside>
+    <article>Forma<i></i><small>SIERRA BLEND</small></article>
+  </aside>
+
+  <section id="checkout">
+    <small>FORMA &nbsp; / &nbsp; STORE PICKUP</small>
+    <h1>Coffee order</h1>
+    <label>Product<input id="coffee" /></label>
+    <label>Quantity<input id="qty" type="number" min="1" /></label>
+    <label>Customer<input id="customer" /></label>
+    <button id="confirm">Place order</button>
+  </section>
+  <section hidden id="done">
+    <strong>✓</strong>
+    <h1 id="thanks"></h1>
+    <small>ORDER CONFIRMED</small>
+    <p id="summary"></p>
+    <div id="charge">Total &nbsp; €<span id="total"></span></div>
+  </section>
+</main>
+<script>
+  const el = (id) => document.getElementById(id);
+  el('qty').oninput = () => {
+    el('confirm').textContent = 'Place order  ·  €' + Number(el('qty').value) * 18;
+  };
+  el('confirm').onclick = async () => {
+    await el('confirm').animate(
+      [
+        { transform: 'scale(1)' },
+        { transform: 'scale(.96)', background: '#307564' },
+        { transform: 'scale(1)' },
+      ],
+      240,
+    ).finished;
+    el('checkout').hidden = true;
+    el('done').hidden = false;
+    el('thanks').textContent = 'Thanks, ' + el('customer').value + '!';
+    el('summary').textContent = el('qty').value + ' × ' + el('coffee').value;
+    el('total').textContent = String(Number(el('qty').value) * 18);
+  };
+</script>
