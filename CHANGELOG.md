@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.6.0](https://github.com/lab34-es/ronsel/compare/v3.5.0...v3.6.0) (2026-12-17)
+
+
+### Features
+
+* start new flows with a blank document ([#93](https://github.com/lab34-es/ronsel/issues/93)) ([5c517af](https://github.com/lab34-es/ronsel/commit/5c517afba6d4c24581d2f4ea8064a6ff57049341))
+
 ## [3.5.0](https://github.com/lab34-es/ronsel/compare/v3.4.0...v3.5.0) (2026-12-17)
 
 
