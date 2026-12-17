@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.4.0](https://github.com/lab34-es/ronsel/compare/v3.3.0...v3.4.0) (2026-12-17)
+
+
+### Features
+
+* render Mermaid diagrams in flow Markdown ([#90](https://github.com/lab34-es/ronsel/issues/90)) ([302c75c](https://github.com/lab34-es/ronsel/commit/302c75cfa21145be8619e0b508c7c24b006ea110))
+
+
+### Bug Fixes
+
+* udpate screenshots ([bb28b77](https://github.com/lab34-es/ronsel/commit/bb28b77bcd3d04decf116799177ae0a92f32979b))
+
 ## [3.3.0](https://github.com/lab34-es/ronsel/compare/v3.2.4...v3.3.0) (2026-12-16)
 
 
