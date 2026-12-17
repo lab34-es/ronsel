@@ -59,9 +59,6 @@ import * as applications from './helpers/applications';
  *   --version      Print the installed version and exit
  *   --help         Show this help message
  *
- * Flow generation with AI lives in the web UI, where the provider, model and
- * API keys are configured.
- *
  * Examples:
  *   node cli.js start
  *   node cli.js
@@ -86,6 +83,8 @@ import * as bootstrap from './helpers/bootstrap';
 import * as cli from './helpers/cli';
 import * as reporter from './helpers/reporter';
 import * as flows from './helpers/flows';
+import { applicationsCatalogue, validateDocument } from './helpers/authoring';
+import { authoringGuide } from './helpers/authoringGuide';
 import * as testRuns from './helpers/testRuns';
 import * as bases from './helpers/bases';
 import * as envTransfer from './helpers/envTransfer';
@@ -148,7 +147,11 @@ Options:
                   flows run afterwards
   --dry-run       With --import-env, report what the document would write
                   without writing it -- and without running any flow
-  --capabilities  List all the capabilities the context's applications offer
+  --capabilities  List the capabilities of the context's applications
+  --capabilities [application] --json
+                  List implemented methods or show one application's documentation
+  --validate <file> Check Markdown steps and method references without running a flow
+  --authoring-guide Print the flow authoring guide
   --env           Environment to run the flow in (required for --file and --view)
   --context       The directory holding the flows, the applications and
                   everything else this run reads and writes. Without it the
@@ -189,9 +192,6 @@ Options:
   --debug         Print debug information including environment variables
   --version, -v   Print the installed version and exit
   --help          Show this help message
-
-Generating flows with AI is done from the web UI: the provider, model and API
-keys are configured there, under Settings.
 
 Examples:
   ronsel start
@@ -294,6 +294,9 @@ function parseArguments() {
     dryRun: argv.dryRun || argv['dry-run'] || false,
     ai: argv.ai || null, // Removed: kept only to show a helpful error
     capabilities: argv.capabilities || false,
+    json: Boolean(argv.json),
+    validate: argv.validate,
+    authoringGuide: argv.authoringGuide || argv['authoring-guide'],
     env: argv.env || null,
     context: argv.context || null,
     // Where the UI listens, and whether a browser is opened on it. The port
@@ -645,7 +648,9 @@ async function runOverIpc(args) {
  * @returns {Promise<boolean>} false when the answer was no and nothing should run
  */
 async function resolveContext(args) {
-  if (args.context) { return true; }
+  if (args.context || args.validate || (args.capabilities && (args.json || typeof args.capabilities === 'string'))) {
+    return true;
+  }
 
   const candidate = process.cwd();
   const empty = bootstrap.isEmptyDirectory(candidate);
@@ -688,6 +693,11 @@ async function main() {
     return;
   }
 
+  if (args.authoringGuide) {
+    process.stdout.write(authoringGuide());
+    return;
+  }
+
   // Show debug information if requested
   if (args.debug) {
     printDebugInfo();
@@ -723,7 +733,7 @@ async function main() {
 
     // A document on its own is an import and nothing else, and a preview stops
     // before it could run anything
-    const runs = Boolean(args.file) || args.view !== null || args.capabilities;
+    const runs = Boolean(args.file) || args.view !== null || args.capabilities || args.validate;
 
     if (args.dryRun || !runs) {
       process.exit(0);
@@ -736,11 +746,24 @@ async function main() {
     // An editor is driving: it reads the run off the channel, not the terminal
     await runOverIpc(args);
   } else if (args.ai) {
-    exitWithError(
-      'Generating flows with AI is no longer available from the CLI. ' +
-      'Start the UI with "ronsel" and use the "Create using AI" ' +
-      'option when creating a flow.'
-    );
+    exitWithError('Open AI agents in the Ronsel sidebar to create or edit flows.');
+  } else if (args.validate) {
+    if (typeof args.validate !== 'string') { return exitWithError('Use --validate <flow.md>'); }
+    const file = await validateFilePath(args.validate);
+    const problems = validateDocument(fs.readFileSync(file, 'utf8'), await applicationsCatalogue());
+    if (problems.length) { return exitWithError(problems.join('\n')); }
+    console.log(`Valid flow: ${args.validate}`);
+  } else if (args.capabilities && (args.json || typeof args.capabilities === 'string')) {
+    const catalogue = await applicationsCatalogue();
+    if (typeof args.capabilities === 'string') {
+      const app = catalogue.find(entry => entry.name === args.capabilities);
+      if (!app) { return exitWithError(`Unknown application: ${args.capabilities}`); }
+      console.log(JSON.stringify(app, null, 2));
+    } else {
+      console.log(JSON.stringify(catalogue.map(({ name, description, methods }) => ({
+        name, description, methods: methods.map(method => method.name)
+      }))));
+    }
   } else if (args.capabilities) {
     // List capabilities
     await flows.listCapabilities();

@@ -1,7 +1,7 @@
 /**
  * __APPLICATION_NAME__ — a brand new application. Replace this text with what
- * the application under test actually is: this block is what the UI (and the
- * AI writing flows for you) reads as the application description.
+ * the application under test actually is. The UI and coding agents use this
+ * block as the application description.
  *
  * An application is plain TypeScript. Every exported method is wrapped in
  * `applications.handler([...], 'name')`, whose array holds the optional

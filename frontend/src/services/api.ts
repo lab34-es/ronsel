@@ -13,10 +13,6 @@ const api = axios.create({
   },
 });
 
-// Generating a flow means waiting for a model to write a whole document —
-// and, when the first answer is not valid, for a second attempt.
-const AI_TIMEOUT = 240000;
-
 // A pull or a push waits on the network, and on whatever the remote asks of
 // the credential helper before that.
 const GIT_TIMEOUT = 120000;
@@ -27,10 +23,6 @@ export const flowsApi = {
   replacers: () => api.get<string[]>('/api/flows/replacers'),
   tree: () => api.get('/api/flows/tree'),
   parse: (value) => api.post('/api/flows/parse', { value }),
-  createAI: (prompt) =>
-    api.post('/api/flows/create/ai', { prompt }, { timeout: AI_TIMEOUT }),
-  editAI: (prompt, content) =>
-    api.post('/api/flows/edit/ai', { prompt, content }, { timeout: AI_TIMEOUT }),
   // { value, environment, path }
   start: (data) => api.post('/api/flows/start', data),
   // What a running step is asking the person for, and the answer to it
@@ -164,15 +156,6 @@ export const environmentApi = {
   // dryRun answers with the same report, having written nothing
   importVariables: (yaml: string, options: { dryRun?: boolean } = {}) =>
     api.post('/api/environment/import', { yaml, dryRun: Boolean(options.dryRun) }),
-};
-
-export const settingsApi = {
-  getAI: () => api.get('/api/settings/ai'),
-  saveAI: (settings) => api.put('/api/settings/ai', settings),
-  testAI: (provider) =>
-    api.post('/api/settings/ai/test', { provider }, { timeout: AI_TIMEOUT }),
-  listAIModels: (provider) =>
-    api.get(`/api/settings/ai/models/${encodeURIComponent(provider)}`),
 };
 
 export default api;

@@ -226,7 +226,9 @@ names the skills: a plugin's `skills/` is scanned, so a new skill is a new
 folder. `ai/README.md` is where developers read how to install and use them.
 
 - **They are served from git, never from npm.** `ai/` is not in `files`, and
-  every installer reads the repository. Claude Code takes master: a change
+  every installer reads the repository. The build copies only the shared
+  `ai/skills/ronsel-flow-authoring/references/authoring.md` guide into dist
+  for the CLI and sidebar. Claude Code takes master: a change
   reaches whoever updates the marketplace as soon as it is merged, whatever the
   type of its commit. `gh skill install` takes the latest release tag, so
   there a change arrives with the next release.

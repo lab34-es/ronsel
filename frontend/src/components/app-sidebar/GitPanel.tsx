@@ -11,7 +11,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { SidebarGroup, SidebarGroupContent, SidebarGroupLabel } from '@/components/ui/sidebar';
-import { Textarea } from '@/components/ui/textarea';
+import { MessageComposer } from './MessageComposer';
 import BranchMenu from '@/components/shared/BranchMenu';
 import GitBadge from '@/components/shared/GitBadge';
 import { useAppState } from '@/context/AppStateContext';
@@ -137,12 +137,10 @@ export function GitPanel({ active }: { active: boolean }) {
   return (
     <div className={cn('flex min-h-0 flex-1 flex-col', !active && 'hidden')}>
       {/* ------------------------ Changes ------------------------ */}
-      {/* The same group, label and row sizes as the other view, so switching
-          between the two moves nothing but the content. px-1.5 is the inline
-          padding the sidebar's content has there. */}
-      <div className="flex min-h-0 flex-1 flex-col px-1.5">
-        <SidebarGroup className="min-h-0 flex-1">
-          <div className="flex shrink-0 items-center pr-2">
+      {/* Inset the rows and header, leaving the scrollbar against the resize rail. */}
+      <div className="flex min-h-0 flex-1 flex-col">
+        <SidebarGroup className="min-h-0 flex-1 px-0">
+          <div className="mx-3.5 flex shrink-0 items-center pr-2">
             <SidebarGroupLabel>Changes</SidebarGroupLabel>
             {changes.length > 0 && (
               <span className="text-muted-foreground mb-0.5 text-[11px] tabular-nums">{changes.length}</span>
@@ -189,7 +187,7 @@ export function GitPanel({ active }: { active: boolean }) {
             </div>
           </div>
 
-          <SidebarGroupContent className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+          <SidebarGroupContent className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3.5">
             {changes.length === 0 ? (
               <div className="text-muted-foreground px-2 py-1.5 text-xs">Working copy clean.</div>
             ) : (
@@ -242,7 +240,7 @@ export function GitPanel({ active }: { active: boolean }) {
       </div>
 
       {/* ------------------- Branch and commit ------------------- */}
-      <div className="border-sidebar-border flex shrink-0 flex-col gap-2 border-t px-3.5 py-2">
+      <div className="border-sidebar-border flex shrink-0 flex-col gap-2 border-t px-3.5 pt-2">
         {/* A container, so the two buttons can tell how wide the sidebar was
             dragged: under 14.5rem they keep their arrow and their count and
             drop their word, rather than squeeze the branch name out. */}
@@ -282,15 +280,6 @@ export function GitPanel({ active }: { active: boolean }) {
           </div>
         </div>
 
-        <Textarea
-          value={message}
-          placeholder="Commit message"
-          aria-label="Commit message"
-          className="max-h-40 min-h-16 resize-none px-2.5"
-          onChange={(event) => setMessage(event.target.value)}
-          disabled={!changes.length}
-        />
-
         {error && (
           <pre className="text-destructive max-h-32 overflow-auto rounded-md border p-2 text-xs whitespace-pre-wrap">
             {error}
@@ -301,19 +290,23 @@ export function GitPanel({ active }: { active: boolean }) {
             {output}
           </pre>
         )}
-
-        <div className="flex justify-end">
-          <Button
-            size="sm"
-            className="h-7 text-xs"
-            onClick={() => act('commit', () => contextApi.commit(message, picked))}
-            disabled={Boolean(busy) || !changes.length || !message.trim()}
-          >
-            {busy === 'commit' ? <Loader2 className="size-3.5 animate-spin" /> : <GitCommitHorizontal className="size-3.5" />}
-            {commitLabel}
-          </Button>
-        </div>
       </div>
+      <MessageComposer
+        value={message}
+        placeholder="Commit message"
+        aria-label="Commit message"
+        onChange={(event) => setMessage(event.target.value)}
+        disabled={!changes.length}
+        action={{
+          'aria-label': commitLabel,
+          title: commitLabel,
+          onClick: () => act('commit', () => contextApi.commit(message, picked)),
+          disabled: Boolean(busy) || !changes.length || !message.trim(),
+          children: busy === 'commit' ? <Loader2 className="animate-spin" /> : <GitCommitHorizontal />,
+        }}
+      >
+        <span className="text-muted-foreground truncate px-1 text-xs">{commitLabel}</span>
+      </MessageComposer>
     </div>
   );
 }

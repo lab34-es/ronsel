@@ -12,11 +12,9 @@ jest.mock('../../src/helpers/paths', () => ({
 }));
 
 jest.mock('../../src/helpers/applications');
-jest.mock('../../src/helpers/aiFlows');
 
 import * as flows from '../../src/helpers/flows';
 import * as apps from '../../src/helpers/applications';
-import * as aiFlows from '../../src/helpers/aiFlows';
 
 const flowsDir = path.join(CONTEXT, 'flows');
 
@@ -365,19 +363,7 @@ describe('flows.start', () => {
   });
 });
 
-describe('flows AI and capability passthroughs', () => {
-  test('createAI delegates, defaulting the body', async () => {
-    (aiFlows.create as jest.Mock).mockResolvedValue({ flow: '# x' });
-    await flows.createAI(undefined);
-    expect(aiFlows.create).toHaveBeenCalledWith({});
-  });
-
-  test('editAI delegates, defaulting the body', async () => {
-    (aiFlows.edit as jest.Mock).mockResolvedValue({ flow: '# x' });
-    await flows.editAI({ prompt: 'p' });
-    expect(aiFlows.edit).toHaveBeenCalledWith({ prompt: 'p' });
-  });
-
+describe('flow capabilities', () => {
   test('listCapabilities delegates to the applications summary', async () => {
     (apps.summary as jest.Mock).mockResolvedValue(['calculator']);
     expect(await flows.listCapabilities()).toEqual(['calculator']);

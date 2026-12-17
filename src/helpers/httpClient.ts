@@ -97,7 +97,7 @@ const uncheckedAgent = new https.Agent({ keepAlive: true, rejectUnauthorized: fa
  *
  * Node also has a switch for the whole process, `NODE_TLS_REJECT_UNAUTHORIZED`,
  * and it must never be used for this: whatever else is on its way at that
- * moment -- another step, or an AI provider's client with its API key --
+ * moment -- another step, for example --
  * would go unchecked too. An agent is private to the requests
  * that are given it, and so are the connections it leaves open: a checked
  * request never ends up on a socket whose certificate nobody looked at.

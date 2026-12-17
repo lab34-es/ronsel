@@ -3,10 +3,11 @@
 Skills that teach a coding agent to work with Ronsel -- Claude Code, and any
 other agent that reads [Agent Skills](https://agentskills.io). They live here,
 in the repository of the tool they are about, and are installed from it:
-nothing of this folder is in the npm package.
+the npm build also copies the flow authoring guide for the CLI and sidebar.
 
 | Skill | What it does |
 | --- | --- |
+| [`ronsel-flow-authoring`](skills/ronsel-flow-authoring) | Creates, edits and validates Markdown flows using the project's applications. |
 | [`ronsel-e2e-plan`](skills/ronsel-e2e-plan) | Reads a codebase, lists the flows most worth covering end to end, and writes the prompts that later sessions carry out to build the suite, batch by batch. |
 
 ## Install
@@ -80,6 +81,17 @@ cp -R /tmp/ronsel/ai/skills/ronsel-e2e-plan ~/.claude/skills/
 
 Copied this way it is `/ronsel-e2e-plan`, without the plugin's prefix, and it
 stays as it was on the day you copied it.
+
+## Writing a flow with `ronsel-flow-authoring`
+
+The Claude Code plugin includes both skills. For a separate install, run
+`gh skill install lab34-es/ronsel ronsel-flow-authoring --agent codex --scope user`.
+Ask the agent to create a flow or name an existing file to change.
+
+Maintain the instructions in [references/authoring.md](skills/ronsel-flow-authoring/references/authoring.md).
+The sidebar reads this guide in development. Run `npm run build` to refresh
+the packaged copy. A change to its contents refreshes existing conversations
+on their next turn. No session version needs to be bumped by hand.
 
 ## Planning a suite with `ronsel-e2e-plan`
 

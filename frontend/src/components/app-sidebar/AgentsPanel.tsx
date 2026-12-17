@@ -1,3 +1,4 @@
+import { MessageComposer } from './MessageComposer';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowUp, Bot, Check, ChevronDown, FileText, Loader2, Plus, Shield, Square } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
@@ -182,8 +183,8 @@ function Composer({ send, busy, stop, disabled, chat, onModel }: {
   }
 
   return (
-    <div className="bg-background relative m-2 rounded-xl p-2 shadow-sm">
-      {query !== undefined && files.length > 0 && (
+    <MessageComposer
+      suggestions={query !== undefined && files.length > 0 && (
         <div className="bg-popover absolute inset-x-0 bottom-full z-10 mb-1 max-h-44 overflow-auto rounded-lg border p-1 shadow-lg">
           {files.map((file, i) => (
             <button key={file} title={file} onClick={() => choose(file)}
@@ -193,38 +194,38 @@ function Composer({ send, busy, stop, disabled, chat, onModel }: {
           ))}
         </div>
       )}
-      <textarea ref={input} rows={3} maxLength={32000} disabled={disabled || busy} autoFocus
-        className="block w-full resize-none border-0 bg-transparent p-1 text-sm focus:outline-none! focus:ring-0!"
-        placeholder="Ask anything… @ for files" aria-label="Message" title="Shift + Enter for a new line" value={busy ? '' : text}
-        onSelect={event => setCaret(event.currentTarget.selectionStart)}
-        onChange={event => { setText(event.target.value); setCaret(event.target.selectionStart); setDismissed(false); }}
-        onKeyDown={event => {
-          if (event.nativeEvent.isComposing) return;
-          if (query !== undefined && files.length) {
-            if (event.key === 'Escape') { setDismissed(true); return; }
-            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-              event.preventDefault();
-              const next = (index + (event.key === 'ArrowDown' ? 1 : -1) + files.length) % files.length;
-              setIndex(next);
-              input.current?.previousElementSibling?.children[next]?.scrollIntoView({ block: 'nearest' });
-              return;
-            }
-            if (event.key === 'Tab' || (event.key === 'Enter' && !event.shiftKey)) {
-              event.preventDefault();
-              choose(files[index]);
-              return;
-            }
+      ref={input} maxLength={32000} disabled={disabled || busy} autoFocus
+      placeholder="Ask anything… @ for files" aria-label="Message" title="Shift + Enter for a new line" value={busy ? '' : text}
+      onSelect={event => setCaret(event.currentTarget.selectionStart)}
+      onChange={event => { setText(event.target.value); setCaret(event.target.selectionStart); setDismissed(false); }}
+      onKeyDown={event => {
+        if (event.nativeEvent.isComposing) return;
+        if (query !== undefined && files.length) {
+          if (event.key === 'Escape') { setDismissed(true); return; }
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            const next = (index + (event.key === 'ArrowDown' ? 1 : -1) + files.length) % files.length;
+            setIndex(next);
+            input.current?.previousElementSibling?.children[next]?.scrollIntoView({ block: 'nearest' });
+            return;
           }
-          if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void submit(); }
-        }} />
-      <div className="flex items-center justify-between gap-2">
-        <ModelPicker provider={chat.provider} value={chat.model || ''} effort={chat.effort} onChange={onModel} disabled={busy || disabled} />
-        <Button size="icon" className="size-7 rounded-full" aria-label={busy ? 'Stop' : 'Send'}
-          disabled={!busy && (disabled || !text.trim())} onClick={busy ? stop : submit}>
-          {busy ? <Square className="size-3" /> : <ArrowUp />}
-        </Button>
-      </div>
-    </div>
+          if (event.key === 'Tab' || (event.key === 'Enter' && !event.shiftKey)) {
+            event.preventDefault();
+            choose(files[index]);
+            return;
+          }
+        }
+        if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void submit(); }
+      }}
+      action={{
+        'aria-label': busy ? 'Stop' : 'Send',
+        disabled: !busy && (disabled || !text.trim()),
+        onClick: busy ? stop : submit,
+        children: busy ? <Square className="size-3" /> : <ArrowUp />,
+      }}
+    >
+      <ModelPicker provider={chat.provider} value={chat.model || ''} effort={chat.effort} onChange={onModel} disabled={busy || disabled} />
+    </MessageComposer>
   );
 }
 

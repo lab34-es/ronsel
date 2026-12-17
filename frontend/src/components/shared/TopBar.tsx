@@ -71,7 +71,7 @@ export function TopBar() {
           variant={onSettings ? 'secondary' : 'ghost'}
           size="icon-sm"
           onClick={() => openTab('/settings')}
-          title="AI and UI settings"
+          title="UI settings"
         >
           <Settings /><span className="sr-only">Settings</span>
         </Button>

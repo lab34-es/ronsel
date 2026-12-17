@@ -96,32 +96,6 @@ describe('POST /api/flows/parse', () => {
   });
 });
 
-describe('AI flow routes', () => {
-  test('POST /create/ai returns the generated flow', async () => {
-    (flows.createAI as jest.Mock).mockResolvedValue({ content: '# generated' });
-    const res = await request(app).post('/api/flows/create/ai').send({ prompt: 'p' });
-    expect(res.status).toBe(200);
-    expect(flows.createAI).toHaveBeenCalledWith({ prompt: 'p' });
-  });
-
-  test('POST /create/ai maps a failure to 400', async () => {
-    (flows.createAI as jest.Mock).mockRejectedValue(new Error('no provider'));
-    const res = await request(app).post('/api/flows/create/ai').send({ prompt: 'p' });
-    expect(res.status).toBe(400);
-  });
-
-  test('POST /edit/ai returns the rewritten flow', async () => {
-    (flows.editAI as jest.Mock).mockResolvedValue({ content: '# edited' });
-    const res = await request(app).post('/api/flows/edit/ai').send({ prompt: 'p', content: 'c' });
-    expect(res.status).toBe(200);
-  });
-
-  test('POST /edit/ai maps a failure to 400', async () => {
-    (flows.editAI as jest.Mock).mockRejectedValue(new Error('boom'));
-    expect((await request(app).post('/api/flows/edit/ai').send({})).status).toBe(400);
-  });
-});
-
 describe('POST /api/flows/start', () => {
   test('answers with just the execution handle', async () => {
     (flows.start as jest.Mock).mockResolvedValue({ execution: { id: 'exec-1' }, steps: ['lots'] });

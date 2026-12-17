@@ -3,12 +3,14 @@ import { createHash, randomUUID } from 'node:crypto';
 import { constants, promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { agentAuthoringGuide } from './authoringGuide';
 
 export type Provider = 'claude' | 'codex';
 export interface Session {
   id: string;
   provider: Provider;
   remoteId?: string;
+  instructionsVersion?: string;
   model?: string;
   effort?: string;
   updated: number;
@@ -179,7 +181,13 @@ export async function runTurn(
       '--json', ...model, ...(effort ? ['-c', 'model_reasoning_effort=' + effort] : []),
       '--skip-git-repo-check', ...(remoteId ? [remoteId] : []), '-'];
 
-  const output = await invoke(root, provider, args, message, 600000, signal);
+  // The provider retains the guide on resume. Keep it out of the visible chat.
+  const guide = agentAuthoringGuide();
+  const version = createHash('sha256').update(guide).digest('hex');
+  const input = remoteId && session.instructionsVersion === version
+    ? message
+    : `${guide}\n---\n\nUser request:\n${message}`;
+  const output = await invoke(root, provider, args, input, 600000, signal);
 
   let id = remoteId;
   let answer = '';
@@ -202,6 +210,7 @@ export async function runTurn(
     throw new Error('Agent did not return a valid session and response.');
   }
   session.remoteId = id;
+  session.instructionsVersion = version;
   session.updated = Date.now();
   session.messages.push({ role: 'user', text: message }, { role: 'assistant', text: answer });
 }

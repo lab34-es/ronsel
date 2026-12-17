@@ -23,6 +23,7 @@ const path = require('node:path');
 
 const root = path.join(__dirname, '..');
 const assets = [
+  { from: 'ai/skills/ronsel-flow-authoring/references/authoring.md', to: 'dist/authoring.md', optional: false },
   { from: 'src/defaults', to: 'dist/defaults', optional: false },
   { from: 'frontend/dist', to: 'dist/frontend', optional: true },
 ];

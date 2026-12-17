@@ -1,16 +1,10 @@
 import React from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
-import { Palette, Sparkles } from 'lucide-react';
+import { Palette } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 
 const SECTIONS = [
-  {
-    to: '/settings/ai',
-    label: 'AI',
-    description: 'Provider, model and keys',
-    icon: Sparkles,
-  },
   {
     to: '/settings/ui',
     label: 'UI',

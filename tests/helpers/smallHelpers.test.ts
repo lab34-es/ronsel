@@ -273,8 +273,8 @@ describe('helpers/config', () => {
 
   test('save writes the file and load reads it back', async () => {
     const config = require('../../src/helpers/config');
-    await config.save('ai', { provider: 'ollama' });
-    expect(await config.load('ai')).toEqual({ provider: 'ollama' });
+    await config.save('display', { theme: 'dark' });
+    expect(await config.load('display')).toEqual({ theme: 'dark' });
   });
 
   test('save returns what it was given', async () => {

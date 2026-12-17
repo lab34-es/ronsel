@@ -5,7 +5,8 @@ import request from 'supertest';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { autonomyFlags } from '../../src/helpers/agents';
+import { agentAuthoringGuide, authoringGuide } from '../../src/helpers/authoringGuide';
+import { autonomyFlags, sessionDirectory } from '../../src/helpers/agents';
 import agents from '../../src/api/routes/agents';
 import { useContext } from '../../src/helpers/paths';
 
@@ -100,12 +101,20 @@ if (args.includes('debug')) {
   expect(first.body.model).toBe('test-model');
   expect(JSON.parse(messages[1].text).args).toEqual(expect.arrayContaining(['--model', 'test-model']));
   expect(id).not.toEqual(nativeId);
-  expect(JSON.parse(messages[1].text)).toMatchObject({ cwd: root, message });
+  expect(authoringGuide()).toContain('npx ronsel --validate');
+  expect(agentAuthoringGuide()).not.toContain('npx ronsel');
+  expect(agentAuthoringGuide()).toContain(process.execPath);
+  expect(agentAuthoringGuide()).toContain(path.resolve(__dirname, '../../src/cli.ts'));
+  expect(messages[0]).toEqual({ role: 'user', text: message });
+  expect(JSON.parse(messages[1].text)).toMatchObject({
+    cwd: root, message: `${agentAuthoringGuide()}\n---\n\nUser request:\n${message}`
+  });
   expect(JSON.parse(messages[1].text).args).not.toContain(nativeId);
   expect(JSON.parse(messages[1].text).args).not.toContain('--allowedTools');
   const autonomy = provider === 'claude' ? 'edit' : 'read-only';
   const second = await request(app).post('/agents')
     .send({ id, message: 'continue', autonomy, model: 'changed-model', effort: 'low' }).expect(200);
+  expect(JSON.parse(second.body.messages[3].text).message).toBe('continue');
   expect(second.body.effort).toBe('low');
   expect(JSON.parse(second.body.messages[3].text).args).toEqual(expect.arrayContaining([
     provider === 'claude' ? '--resume' : 'resume', nativeId
@@ -121,8 +130,15 @@ if (args.includes('debug')) {
     expect(args).toEqual(expect.arrayContaining(['--sandbox', 'read-only']));
   }
   await request(app).get('/agents/' + id).expect(200, second.body);
+  // Resume a pre-guide session or one that received a previous revision.
+  const file = path.join(sessionDirectory(root), id + '.json');
+  const stored = JSON.parse(await fs.readFile(file, 'utf8'));
+  expect(stored.instructionsVersion).toMatch(/^[a-f0-9]{64}$/);
+  stored.instructionsVersion = provider === 'claude' ? undefined : 'outdated';
+  await fs.writeFile(file, JSON.stringify(stored));
   const reset = await request(app).post('/agents').send({ id, message: 'reset', model: '', effort: '' }).expect(200);
   expect(JSON.parse(reset.body.messages[5].text).args).not.toContain('--model');
+  expect(JSON.parse(reset.body.messages[5].text).message).toContain(agentAuthoringGuide());
   expect(reset.body.model).toBeUndefined();
   expect(reset.body.autonomy).toBeUndefined();
   expect(JSON.parse(reset.body.messages[5].text).args).not.toContain(provider === 'claude' ? '--allowedTools' : 'read-only');

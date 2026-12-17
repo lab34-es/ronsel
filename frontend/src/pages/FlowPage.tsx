@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import Editor from '@monaco-editor/react';
-import { AlertCircle, Check, CloudOff, Eraser, FileText, Loader2, Play, Sparkles, CodeXml, XCircle, CheckCircle2 } from 'lucide-react';
+import { AlertCircle, Check, CloudOff, Eraser, FileText, Loader2, Play, CodeXml, XCircle, CheckCircle2 } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import AiEditDialog from '@/components/flow/AiEditDialog';
 import BlockEditor from '@/components/flow/BlockEditor';
 import Notebook from '@/components/flow/Notebook';
 import FlowProperties from '@/components/flow/FlowProperties';
@@ -63,7 +62,6 @@ export function FlowPage() {
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [savingProperties, setSavingProperties] = useState(false);
   const [saveError, setSaveError] = useState<any>(null);
-  const [aiOpen, setAiOpen] = useState(false);
   // What this flow needs to run on the selected environment: null until the
   // check has answered
   const [readiness, setReadiness] = useState<any>(null);
@@ -125,7 +123,6 @@ export function FlowPage() {
   useEffect(() => {
     setTab('document');
     setSaveError(null);
-    setAiOpen(false);
     loadFlow();
   }, [loadFlow]);
 
@@ -325,19 +322,6 @@ export function FlowPage() {
 
   /* --------------------------------- actions -------------------------------- */
 
-  /**
-   * Take the document the model rewrote as an ordinary edit: it lands in the
-   * document, in the undo stack and — a moment later — on disk.
-   */
-  const handleAiEdit = async (content) => {
-    applyEdit(content);
-    setSaveError(null);
-
-    // The previous run's step mapping no longer matches the document
-    clearRun(flowPath);
-    setTab('document');
-  };
-
   const handleRun = async () => {
     if (!flowData || !environment) { return; }
 
@@ -520,13 +504,6 @@ export function FlowPage() {
 
   return (
     <div className="flow-page flex h-full min-h-0 flex-1 flex-col">
-      <AiEditDialog
-        open={aiOpen}
-        onOpenChange={setAiOpen}
-        content={draft}
-        onApply={handleAiEdit}
-      />
-
       {/* Toolbar */}
       <div className="flow-toolbar">
         <div className="flow-actions">
@@ -579,17 +556,6 @@ export function FlowPage() {
               <TabsTrigger value="source"><CodeXml /> Source</TabsTrigger>
             </TabsList>
           </Tabs>
-
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => setAiOpen(true)}
-            disabled={anyRunning}
-            title="Edit this flow with AI"
-            aria-label="Edit this flow with AI"
-          >
-            <Sparkles className="text-accent-foreground" />
-          </Button>
 
           <Button
             onClick={handleRun}
