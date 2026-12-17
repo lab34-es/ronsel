@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.7.0](https://github.com/lab34-es/ronsel/compare/v3.6.0...v3.7.0) (2026-12-17)
+
+
+### Features
+
+* move flow authoring to Claude Code and Codex in the sidebar ([#95](https://github.com/lab34-es/ronsel/issues/95)) ([71cbb16](https://github.com/lab34-es/ronsel/commit/71cbb1636905a5e05c0b49ada4387287153728dd))
+
 ## [3.6.0](https://github.com/lab34-es/ronsel/compare/v3.5.0...v3.6.0) (2026-12-17)
 
 
