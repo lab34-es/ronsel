@@ -696,12 +696,10 @@ export function FilesPanel({ active }: { active: boolean }) {
 
   return (
     <div className={cn('flex min-h-0 flex-1 flex-col', !active && 'hidden')}>
-      {/* The same group, label and row sizes as the other views, so switching
-          between them moves nothing but the content. px-1.5 is the inline
-          padding the sidebar's content has there. */}
-      <div className="flex min-h-0 flex-1 flex-col px-1.5">
-        <SidebarGroup className="min-h-0 flex-1">
-          <div className="flex shrink-0 items-center pr-2">
+      {/* Inset the rows and header, leaving the scrollbar against the resize rail. */}
+      <div className="flex min-h-0 flex-1 flex-col">
+        <SidebarGroup className="min-h-0 flex-1 px-0">
+          <div className="mx-3.5 flex shrink-0 items-center pr-2">
             <SidebarGroupLabel>Files</SidebarGroupLabel>
 
             <div className="mb-0.5 ml-auto flex items-center gap-1">
@@ -750,7 +748,7 @@ export function FilesPanel({ active }: { active: boolean }) {
           </div>
 
           {(loadError || actionError) && (
-            <div className="text-destructive mx-2 mb-1 flex shrink-0 items-start gap-1 rounded-md border px-2 py-1.5 text-xs">
+            <div className="text-destructive mx-5.5 mb-1 flex shrink-0 items-start gap-1 rounded-md border px-2 py-1.5 text-xs">
               <span className="min-w-0 flex-1 break-words">{actionError || loadError}</span>
               {actionError && (
                 <button
@@ -768,7 +766,7 @@ export function FilesPanel({ active }: { active: boolean }) {
           {/* The space under the last row is the context directory itself:
               a right click there offers what can be done at its top */}
           <SidebarGroupContent
-            className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto"
+            className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3.5"
             onContextMenu={(event) => showMenu(event, null)}
           >
             <ExplorerContext.Provider value={explorer}>

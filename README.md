@@ -18,7 +18,7 @@
 </p>
 
 <a href=".github/videos/create-flow.mp4">
-  <img src=".github/videos/create-flow.webp" alt="Documenting a coffee checkout flow, adding database and browser steps with /step, and tracing a missing €4 discount in the checkout recording." width="900">
+  <img src=".github/videos/create-flow.webp" alt="Creating a Coffee checkout flow with Codex in Ronsel, running the generated E2E test, and using a screenshot and browser recording to trace a missing €4 pickup discount." width="900">
 </a>
 
 [Watch the walkthrough (MP4)](.github/videos/create-flow.mp4) · [Read the coffee checkout flow](.github/videos/coffee-checkout.md)
@@ -126,9 +126,9 @@ the block, then type `/step` again.
 
 ## Screenshots
 
-| Home | Folder | AI create | AI edit | Settings |
-| --- | --- | --- | --- | --- |
-| [![Home](.github/screenshots/home.webp)](.github/screenshots/home.webp) | [![A folder as a table](.github/screenshots/folder.webp)](.github/screenshots/folder.webp) | [![Create a flow with AI](.github/screenshots/ai-create.webp)](.github/screenshots/ai-create.webp) | [![Edit a flow with AI](.github/screenshots/ai-edit.webp)](.github/screenshots/ai-edit.webp) | [![Settings](.github/screenshots/settings.webp)](.github/screenshots/settings.webp) |
+| Home | Folder |
+| --- | --- |
+| [![Home](.github/screenshots/home.webp)](.github/screenshots/home.webp) | [![A folder as a table](.github/screenshots/folder.webp)](.github/screenshots/folder.webp) |
 
 ## Features
 
@@ -139,8 +139,8 @@ the block, then type `/step` again.
 - **Runs from VS Code.** A play button on every flow, a check or a cross on every
   step, and every execution in a panel next to the terminal -- for the flows of
   the repository you are in, or of another one.
-- **Write flows with AI.** Describe a scenario and get a flow built from your own
-  applications — with local Ollama, Google Gemini or Anthropic.
+- **Write flows with a coding agent.** Ask Claude Code or Codex in the
+  **AI agents** sidebar to create, edit or validate a flow.
 - **Plan a suite with a coding agent.** A skill for Claude Code and other agents
   reads your codebase, lists the flows most worth covering, and writes the
   prompts that build the suite batch by batch.
@@ -206,6 +206,8 @@ walkthrough.
 
 ## Usage
 
+Use `npx ronsel` in place of `ronsel` below when using a local installation.
+
 ```bash
 ronsel start                                     # make this folder a ronsel project, and start
 ronsel                                           # web UI, and the browser opened on it
@@ -217,6 +219,10 @@ ronsel --file flows/my-flow.md --env production  # run a flow headlessly
 ronsel --view smoke-tests --env production       # run every flow a saved view matches
 ronsel --import-env env.yaml --view smoke --env uat  # load the env variables, then run
 ronsel --capabilities                            # list available applications and methods
+ronsel --capabilities --json                     # index of implemented methods
+ronsel --capabilities calculator --json          # inputs, outputs, memory and examples
+ronsel --validate flows/examples/01-welcome.md   # check a flow without executing its steps
+ronsel --authoring-guide                         # print the guide supplied to agents
 ronsel --version                                 # print the installed version
 ronsel --help
 ```
@@ -323,6 +329,21 @@ recorded in `test-runs` like any other. Each release attaches the extension's
 install it with **Extensions: Install from VSIX...**.
 
 ### With a coding agent
+
+Open **AI agents** in the sidebar and choose an installed Claude Code or
+Codex CLI. For example, ask “Add an assertion for the total in
+@flows/checkout.md and validate the flow.” The agent works in the current
+project with the permissions you select.
+
+Ronsel supplies the [flow authoring guide](ai/skills/ronsel-flow-authoring/references/authoring.md)
+when a conversation starts and again when the guide changes. The sidebar
+substitutes the absolute paths to its own Node executable and CLI for
+`npx ronsel` so sessions use the running installation. Agents can look
+up the project's methods on demand. Validation checks Markdown steps and
+method references without running the flow. It loads the project's application
+modules to discover methods, so use it in trusted projects.
+
+Outside the sidebar, install the `ronsel-flow-authoring` skill for the same guide.
 
 [`ai/`](ai) holds skills for coding agents: instructions an agent loads when a
 task calls for them. `ronsel-e2e-plan` is for the day a system has no

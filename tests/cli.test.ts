@@ -198,11 +198,52 @@ describe('cli --capabilities', () => {
   });
 });
 
+describe('flow authoring', () => {
+  beforeEach(() => {
+    (applications.parseApplications as jest.Mock).mockResolvedValue([
+      { name: 'a', methods: [{ name: 'b', docs: { example: 'step' } }], envFiles: ['private'] }
+    ]);
+  });
+
+  test('prints a compact JSON index without context chatter', async () => {
+    ARGV = { capabilities: true, json: true };
+    await runCli();
+    expect(JSON.parse(logged())).toEqual([{ name: 'a', methods: ['b'] }]);
+  });
+
+  test('shows only public application documentation', async () => {
+    ARGV = { capabilities: 'a', json: true };
+    await runCli();
+    expect(JSON.parse(logged())).toEqual({ name: 'a', methods: [{ name: 'b', example: 'step' }] });
+  });
+
+  test('reports a missing application', async () => {
+    ARGV = { capabilities: 'missing', json: true };
+    await runCli();
+    expect(errored()).toContain('Unknown application');
+    expect(process.exit).toHaveBeenCalledWith(1);
+  });
+
+  test.each(['b', 'missing'])('validates method %s without running the flow', async method => {
+    ARGV = { validate: 'flows/a.md' };
+    (markdownFlows.parse as jest.Mock).mockReturnValue({ errors: [], steps: [{ application: 'a', method }] });
+    await runCli();
+    if (method === 'b') {
+      expect(logged()).toContain('Valid flow');
+    } else {
+      expect(errored()).toContain('has no method');
+      expect(process.exit).toHaveBeenCalledWith(1);
+    }
+    expect(testRuns.single).not.toHaveBeenCalled();
+    expect(api.start).not.toHaveBeenCalled();
+  });
+});
+
 describe('cli --ai', () => {
-  test('explains that AI generation moved to the UI', async () => {
+  test('explains that the agents panel supports flow authoring', async () => {
     ARGV = { ai: 'make me a flow' };
     await runCli();
-    expect(errored()).toContain('no longer available from the CLI');
+    expect(errored()).toContain('AI agents');
     expect(process.exit).toHaveBeenCalledWith(1);
   });
 });

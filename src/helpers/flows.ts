@@ -3,7 +3,6 @@ import path from 'path';
 
 import * as paths from './paths';
 import * as apps from './applications';
-import * as aiFlows from './aiFlows';
 import * as markdownFlows from './markdownFlows';
 import * as testRuns from './testRuns';
 
@@ -23,21 +22,6 @@ export interface FlowTreeNode {
 }
 
 const ALLOWED_FILE_FORMATS = ['md', 'markdown'];
-
-/**
- * Generate a brand new Markdown flow from a natural language description.
- * Only available from the UI: see helpers/aiFlows.
- * @param {Object} body - { prompt }
- * @returns {Promise<{flow: string, provider: string, model: string}>}
- */
-export const createAI = async (body) => aiFlows.create(body || {});
-
-/**
- * Rewrite an existing flow following an instruction.
- * @param {Object} body - { prompt, content }
- * @returns {Promise<{flow: string, provider: string, model: string}>}
- */
-export const editAI = async (body) => aiFlows.edit(body || {});
 
 export const listCapabilities = async () => {
   return apps.summary();

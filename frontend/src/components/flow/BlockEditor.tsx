@@ -190,7 +190,7 @@ export function BlockEditor({
   // written in it: an insertion nobody used must leave no trace in the file
   const pendingRef = useRef<string | null>(null);
   // The last document this editor handed upwards: anything else arriving
-  // through `value` (undo, the Source tab, an AI rewrite) is an outside edit
+  // through `value` (undo or the Source tab) is an outside edit
   const emittedRef = useRef(value);
 
   // Read inside the handlers, which must not be re-created on every keystroke

@@ -1,6 +1,6 @@
 {
   "name": "ronsel",
-  "description": "Plan an end-to-end regression suite for a codebase with Ronsel: lists the flows most worth covering, then writes the prompts that build the suite in batches.",
+  "description": "Plan end-to-end suites and create, edit or validate individual Markdown flows with Ronsel.",
   "author": {
     "name": "Lab34",
     "url": "https://github.com/lab34-es"

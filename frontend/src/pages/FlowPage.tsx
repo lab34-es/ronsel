@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import Editor from '@monaco-editor/react';
-import { AlertCircle, Check, CloudOff, Eraser, FileText, Loader2, Play, Sparkles, CodeXml, XCircle, CheckCircle2 } from 'lucide-react';
+import { AlertCircle, Check, CloudOff, Eraser, FileText, Loader2, Play, CodeXml, XCircle, CheckCircle2 } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import AiEditDialog from '@/components/flow/AiEditDialog';
 import BlockEditor from '@/components/flow/BlockEditor';
 import Notebook from '@/components/flow/Notebook';
 import FlowProperties from '@/components/flow/FlowProperties';
@@ -63,7 +62,6 @@ export function FlowPage() {
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [savingProperties, setSavingProperties] = useState(false);
   const [saveError, setSaveError] = useState<any>(null);
-  const [aiOpen, setAiOpen] = useState(false);
   // What this flow needs to run on the selected environment: null until the
   // check has answered
   const [readiness, setReadiness] = useState<any>(null);
@@ -125,7 +123,6 @@ export function FlowPage() {
   useEffect(() => {
     setTab('document');
     setSaveError(null);
-    setAiOpen(false);
     loadFlow();
   }, [loadFlow]);
 
@@ -187,36 +184,41 @@ export function FlowPage() {
     };
   }, [flowPath, persist]);
 
-  /**
-   * The code editor of the Files view can have this same flow open as a text
-   * file, and it writes as it is typed in too. When it does, read the flow
-   * again -- quietly, the page stays as it is -- so that the next edit made
-   * here starts from what is on disk rather than undoing it. Unsaved edits of
-   * this page are the one thing that is never replaced.
-   */
-  useEffect(() => onFileWritten(WRITER, async (written) => {
-    const relativePath = relativePathRef.current;
-    if (!flowPath || !relativePath || written !== `flows/${relativePath}`) { return; }
-    if (draftRef.current !== savedRef.current) { return; }
+  // The Files editor and external writers (including agents) share this
+  // notification. Never replace a draft or apply an older read after a new one.
+  useEffect(() => {
+    let revision = 0;
+    const unsubscribe = onFileWritten(WRITER, async (written) => {
+      const relativePath = relativePathRef.current;
+      if (!flowPath || !relativePath || (written !== '*' && written !== `flows/${relativePath}`)) { return; }
+      const current = ++revision;
+      const previous = savedRef.current;
+      if (draftRef.current !== previous) { return; }
 
-    try {
-      const response = await flowsApi.getUserFlow(flowPath);
-      const content = response.data.plainText || '';
-      // Typed in while the answer was on its way, or nothing new in it
-      if (draftRef.current !== savedRef.current || content === savedRef.current) { return; }
+      try {
+        const response = await flowsApi.getUserFlow(flowPath);
+        if (current !== revision || draftRef.current !== previous || savedRef.current !== previous) { return; }
+        setLoadError(null);
+        const content = response.data.plainText || '';
+        if (content === previous) { return; }
 
-      setFlowData(response.data);
-      setDraft(content);
-      savedRef.current = content;
-      setSavedContent(content);
-      parsedRef.current = content;
-      // The editor told the sidebar about the title it wrote
-      treeTitleRef.current = response.data.title || null;
-      historyRef.current = { entries: [content], index: 0, at: 0 };
-    } catch {
-      // Renamed or deleted since: the tab is about to follow, or to close
-    }
-  }), [flowPath]);
+        setFlowData(response.data);
+        draftRef.current = savedRef.current = parsedRef.current = content;
+        setDraft(content);
+        setSavedContent(content);
+        treeTitleRef.current = response.data.title || null;
+        parsedTitleRef.current = undefined;
+        historyRef.current = { entries: [content], index: 0, at: 0 };
+        setSaveState('idle');
+        setSaveError(null);
+      } catch (ex) {
+        if (ex.response?.status === 404 && current === revision && draftRef.current === previous && savedRef.current === previous) {
+          setLoadError(ex.response.data?.error || ex.message);
+        }
+      }
+    });
+    return () => { revision++; unsubscribe(); };
+  }, [flowPath]);
 
   /**
    * Keep the notebook honest while the document is written: the steps, the
@@ -230,6 +232,7 @@ export function FlowPage() {
       parsedRef.current = draft;
       try {
         const parsed = await flowsApi.parse(draft);
+        if (draft !== draftRef.current) { return; }
         parsedTitleRef.current = parsed.data.title || null;
         setFlowData((current) => (current ? {
           ...current,
@@ -318,19 +321,6 @@ export function FlowPage() {
   }, [redo, tab, undo]);
 
   /* --------------------------------- actions -------------------------------- */
-
-  /**
-   * Take the document the model rewrote as an ordinary edit: it lands in the
-   * document, in the undo stack and — a moment later — on disk.
-   */
-  const handleAiEdit = async (content) => {
-    applyEdit(content);
-    setSaveError(null);
-
-    // The previous run's step mapping no longer matches the document
-    clearRun(flowPath);
-    setTab('document');
-  };
 
   const handleRun = async () => {
     if (!flowData || !environment) { return; }
@@ -514,13 +504,6 @@ export function FlowPage() {
 
   return (
     <div className="flow-page flex h-full min-h-0 flex-1 flex-col">
-      <AiEditDialog
-        open={aiOpen}
-        onOpenChange={setAiOpen}
-        content={draft}
-        onApply={handleAiEdit}
-      />
-
       {/* Toolbar */}
       <div className="flow-toolbar">
         <div className="flow-actions">
@@ -573,17 +556,6 @@ export function FlowPage() {
               <TabsTrigger value="source"><CodeXml /> Source</TabsTrigger>
             </TabsList>
           </Tabs>
-
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => setAiOpen(true)}
-            disabled={anyRunning}
-            title="Edit this flow with AI"
-            aria-label="Edit this flow with AI"
-          >
-            <Sparkles className="text-accent-foreground" />
-          </Button>
 
           <Button
             onClick={handleRun}
