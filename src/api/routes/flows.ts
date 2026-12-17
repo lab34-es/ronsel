@@ -2,6 +2,7 @@ import express from 'express';
 const router = express.Router();
 
 import * as flows from '../../helpers/flows';
+import * as replacer from '../../helpers/replacer';
 import * as inputs from '../../helpers/inputs';
 
 const sendError = (res, error, status = 400) => {
@@ -14,6 +15,11 @@ router.get('/', (req, res) => {
   flows.list()
     .then(list => res.send(list))
     .catch(error => sendError(res, error, 500));
+});
+
+// The editor only needs the available names, never the generated values.
+router.get('/replacers', (_req, res) => {
+  res.send(Object.keys(replacer.values()));
 });
 
 // Nested folders + flow files, for the sidebar tree

@@ -378,7 +378,8 @@ details[open] > summary :is(.show-properties, .inspect-result) svg:last-child,
   white-space: pre;
   tab-size: 2;
 }
-.step-cell .step-source textarea { padding: 0; line-height: 1.6; }
+/* Keep the editable line and its suggestion on the same baseline. */
+.step-cell .step-source .flow-block-source { padding: 0; line-height: 1.6; grid-area: 1 / 1; min-width: 0; }
 .step-result { border-top: 1px solid var(--border); overflow-wrap: anywhere; }
 .result-summary { padding: 0.5rem 0.75rem; }
 .result-summary:not(:has(.inspect-result)) { cursor: default; }

@@ -37,10 +37,8 @@ const handler = (handlerArray, functionName) => {
       // Find validation schemas
       handlerArray.forEach(item => {
         if (typeof item === 'function') {
-          if (item.schemaType === 'body' && item.schema) {
-            validation.body = item.schema;
-          } else if (item.schemaType === 'query' && item.schema) {
-            validation.query = item.schema;
+          if (['body', 'query', 'params', 'headers'].includes(item.schemaType) && item.schema) {
+            validation[item.schemaType] = item.schema;
           }
         }
       });
