@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.5.0](https://github.com/lab34-es/ronsel/compare/v3.4.0...v3.5.0) (2026-12-17)
+
+
+### Features
+
+* search and autocomplete steps in the flow editor ([#91](https://github.com/lab34-es/ronsel/issues/91)) ([f6fcdf1](https://github.com/lab34-es/ronsel/commit/f6fcdf1e98f939214fd598ff7bee071c685c2955))
+
 ## [3.4.0](https://github.com/lab34-es/ronsel/compare/v3.3.0...v3.4.0) (2026-12-17)
 
 
