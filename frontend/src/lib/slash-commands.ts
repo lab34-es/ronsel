@@ -91,6 +91,16 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     template: '```\n$|\n```',
   },
   {
+    id: 'mermaid',
+    icon: 'code',
+    label: 'Mermaid diagram',
+    hint: 'Flowchart',
+    group: 'Basic',
+    mode: 'block',
+    keywords: ['flowchart', 'sequence', 'graph'],
+    template: '```mermaid\nflowchart LR\n  A[Request] --> B[Response$|]\n```',
+  },
+  {
     id: 'table',
     icon: 'table',
     label: 'Table',

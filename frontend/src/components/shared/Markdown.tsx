@@ -4,6 +4,7 @@ import remarkGfm from 'remark-gfm';
 import { Info, Lightbulb, MessageSquareWarning, OctagonAlert, TriangleAlert } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
+import MermaidDiagram from '@/components/shared/MermaidDiagram';
 import CodeBlock from '@/components/shared/CodeBlock';
 import remarkCallouts, { type CalloutType } from '@/lib/remark-callouts';
 
@@ -15,9 +16,21 @@ const CALLOUT_ICONS: Record<CalloutType, React.ComponentType<{ className?: strin
   caution: OctagonAlert,
 };
 
+function MarkdownPre({ children }: { children?: React.ReactNode }) {
+  const code = React.Children.toArray(children)[0];
+  if (!React.isValidElement<React.ComponentProps<'code'>>(code)) return <pre>{children}</pre>;
+
+  const language = /(?:^|\s)language-(\S+)/.exec(code.props.className || '')?.[1];
+  const content = String(code.props.children ?? '').replace(/\n$/, '');
+  if (language?.toLowerCase() === 'mermaid') {
+    return <MermaidDiagram key={content} source={content} />;
+  }
+  return <CodeBlock code={content} language={language} className="my-2" />;
+}
+
 /**
  * Markdown renderer for flow prose and application READMEs.
- * Fenced code blocks are highlighted with Prism, and GitHub-style
+ * Mermaid fences become diagrams, other code uses Prism, and GitHub-style
  * `> [!NOTE]` blockquotes are rendered as callouts.
  */
 export function Markdown({ children, className }: { children?: any; className?: string }) {
@@ -26,20 +39,7 @@ export function Markdown({ children, className }: { children?: any; className?: 
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkCallouts]}
         components={{
-          // Fenced code blocks arrive as <pre><code class="language-x">…</code></pre>.
-          // Replace the whole <pre> with the highlighted CodeBlock; inline
-          // code keeps the default <code> rendering.
-          pre({ children: preChildren }) {
-            const codeElement = React.Children.toArray(preChildren)[0];
-            if (codeElement && (codeElement as any).props) {
-              const match = /language-(\w+)/.exec((codeElement as any).props.className || '');
-              const content = String((codeElement as any).props.children ?? '').replace(/\n$/, '');
-              return (
-                <CodeBlock code={content} language={match ? match[1] : undefined} className="my-2" />
-              );
-            }
-            return <pre>{preChildren}</pre>;
-          },
+          pre: MarkdownPre,
           table({ node: _node, ...props }) {
             return <div className="overflow-x-auto"><table {...props} /></div>;
           },
