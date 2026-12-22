@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.8.0](https://github.com/lab34-es/ronsel/compare/v3.7.0...v3.8.0) (2026-12-22)
+
+
+### Features
+
+* record the browser's DevTools on video ([#97](https://github.com/lab34-es/ronsel/issues/97)) ([49a860f](https://github.com/lab34-es/ronsel/commit/49a860fa090cba59ba0c1180df1148ca6d260776))
+
 ## [3.7.0](https://github.com/lab34-es/ronsel/compare/v3.6.0...v3.7.0) (2026-12-17)
 
 
