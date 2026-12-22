@@ -13,6 +13,7 @@ import * as replacer from './replacer';
 import * as browsers from './browsers';
 import * as attachments from './attachments';
 import * as gif from './gif';
+import * as devtools from './devtools';
 
 const ALLOWED_METHODS = [
   'goto',
@@ -69,13 +70,19 @@ const BROWSER_TYPES = {
  * same browser, the same context (so cookies and storage survive) and the
  * same page (so the URL, the scroll and whatever was typed survive too).
  * `browserType` and `device` are kept to tell the author when a later step
- * asks for a browser the session cannot give it.
+ * asks for a browser the session cannot give it -- and so is whether it was
+ * opened to have DevTools, which is the third thing a browser cannot be given
+ * once it is open.
  */
 interface Session {
   name: string;
   browser: any;
   context: any;
   page: any;
+  /** The DevTools of the browser, when it was opened with them and they could be reached */
+  inspector: devtools.Inspector | null;
+  /** Whether it was opened to have them, reached or not */
+  withDevtools: boolean;
   browserType: string;
   device: string;
   keepOpen: boolean;
@@ -149,17 +156,36 @@ const missingBrowserError = (browserType, ex) => new Error([
 ].join(' ') + `\n\n${(ex && ex.message) || ex}`);
 
 /**
- * Launch a browser, give it a context and a page, and return the three.
+ * Things worth saying once. A flow of ten browser steps on a machine with no
+ * ffmpeg has one thing to be told, not ten.
+ */
+const said = new Set<string>();
+
+const sayOnce = (message: string) => {
+  if (said.has(message)) { return; }
+  said.add(message);
+  console.warn(message);
+};
+
+/**
+ * Launch a browser, give it a context and a page, and return the three --
+ * and a way to its DevTools, when it was asked to have them.
+ *
+ * DevTools is decided here and nowhere else: Chromium opens it with the tab
+ * or not at all, so a browser that was opened without cannot be given it by
+ * a later step. Not having it is never a reason not to open: the browser
+ * comes up as it would have, and what is missing is said once.
  *
  * @param {Object} flow - The parsed yaml file, for its launch and context options
  * @param {string} browserType - chromium, firefox or webkit
  * @param {string} device - A key of playwright's `devices`
+ * @param {boolean} [withDevtools] - Open it with DevTools, to be filmed
  */
-const openBrowser = async (flow, browserType, device) => {
+const openBrowser = async (flow, browserType, device, withDevtools = false) => {
   const { launchOptions = {} } = flow;
 
   // Setup with enhanced launch options
-  const defaultLaunchOptions = {
+  let defaultLaunchOptions: Record<string, any> = {
     headless: false,
     args: [],
     ignoreHTTPSErrors: true,
@@ -167,15 +193,63 @@ const openBrowser = async (flow, browserType, device) => {
     ...launchOptions
   };
 
-  debug('Launching browser with options: %O', defaultLaunchOptions);
+  // What the script asked for, before DevTools has a say in it
+  const askedLaunchOptions = defaultLaunchOptions;
+
+  let inspectable = false;
+
+  if (withDevtools && browserType !== 'chromium') {
+    sayOnce([
+      `DevTools is only recorded in Chromium: this script runs on ${browserType},`,
+      'and no DevTools video is kept.'
+    ].join(' '));
+  }
+  else if (withDevtools) {
+    const prepared = devtools.launchOptions(defaultLaunchOptions);
+
+    if (prepared.reason) { sayOnce(prepared.reason); }
+    else {
+      defaultLaunchOptions = prepared.options;
+      inspectable = true;
+    }
+  }
+
+  const launch = async (options: Record<string, any>) => {
+    debug('Launching browser with options: %O', options);
+
+    try {
+      return await BROWSER_TYPES[browserType].launch(options);
+    }
+    catch (ex) {
+      if (isMissingBrowserError(ex)) {throw missingBrowserError(browserType, ex);}
+      throw ex;
+    }
+  };
 
   let browser;
-  try {
-    browser = await BROWSER_TYPES[browserType].launch(defaultLaunchOptions);
+
+  if (inspectable) {
+    try {
+      browser = await launch(defaultLaunchOptions);
+    }
+    catch (ex) {
+      // A headless script is given the full Chromium for its DevTools, which is
+      // another program than the one it would have run on -- and one that has
+      // been seen to take longer than the launch timeout to come up. The step
+      // asked for a browser first and a film of its DevTools second, so it
+      // gets the browser it would have had
+      inspectable = false;
+
+      sayOnce([
+        `The browser could not be opened with its DevTools (${String((ex && ex.message) || ex).split('\n')[0]}):`,
+        'it is opened without them, and no DevTools video is kept.'
+      ].join(' '));
+
+      browser = await launch(askedLaunchOptions);
+    }
   }
-  catch (ex) {
-    if (isMissingBrowserError(ex)) {throw missingBrowserError(browserType, ex);}
-    throw ex;
+  else {
+    browser = await launch(defaultLaunchOptions);
   }
 
   const constextOptions = {
@@ -197,14 +271,32 @@ const openBrowser = async (flow, browserType, device) => {
   page.on('console', msg => console.log('Browser console:', msg.text()));
   page.on('pageerror', err => console.error('Browser page error:', err));
 
-  return { browser, context, page };
+  // Now that there is a tab, there is a DevTools for it. Before the script
+  // goes anywhere, so that the first thing it asks the network for is seen
+  const inspector = inspectable ? await devtools.open(browser) : null;
+
+  if (inspectable && !inspector) {
+    sayOnce('The browser\'s DevTools could not be reached: no DevTools video is kept.');
+  }
+
+  return { browser, context, page, inspector };
 };
 
 /**
  * The session called `name`, opening its browser if this is the first step
  * that asks for it.
+ *
+ * @param {Object} devtoolsFor - What is wanted of DevTools: `open` for the
+ *        browser to be opened with them, which is true when any step of the
+ *        flow will film them; `film` when this very step does
  */
-const acquireSession = (name, flow, browserType, device): Promise<Session> => {
+const acquireSession = (
+  name,
+  flow,
+  browserType,
+  device,
+  devtoolsFor = { open: false, film: false }
+): Promise<Session> => {
   const existing = sessions.get(name);
 
   if (existing) {
@@ -218,18 +310,32 @@ const acquireSession = (name, flow, browserType, device): Promise<Session> => {
           name, session.browserType, session.device, browserType, device
         );
       }
+
+      // And so does one asking for the DevTools of a browser that came up
+      // without. Within a flow the runner sees it coming and the browser is
+      // opened with them; this is the session that outlived the flow that
+      // opened it, or was opened by a call that did not say
+      if (devtoolsFor.film && !session.withDevtools) {
+        sayOnce([
+          `DevTools is not recorded in the session "${name}": its browser was opened without it,`,
+          'and DevTools comes with the browser. Ask for it where the session is opened.'
+        ].join(' '));
+      }
+
       return session;
     });
   }
 
   debug('Opening session "%s" on %s/%s', name, browserType, device);
 
-  const created = openBrowser(flow, browserType, device)
-    .then(({ browser, context, page }) => ({
+  const created = openBrowser(flow, browserType, device, devtoolsFor.open)
+    .then(({ browser, context, page, inspector }) => ({
       name,
       browser,
       context,
       page,
+      inspector,
+      withDevtools: devtoolsFor.open,
       browserType,
       device,
       keepOpen: Boolean(flow.keepOpen)
@@ -596,8 +702,9 @@ const buildData = (data, vars, _index) => {
 };
 
 /**
- * What a run was asked to capture -- `screenshot`, `video` and `gif`, each
- * off, on or on-failure -- from the most specific place that says so to the
+ * What a run was asked to capture -- `screenshot`, `video`, `gif` and
+ * `devtools`, each off, on or on-failure -- from the most specific place that
+ * says so to the
  * least: the argument given to `run`, the flow step or, failing that, the
  * flow's frontmatter (the runner puts whichever spoke on the context), and
  * finally the application's env file, which is where an environment says
@@ -624,18 +731,6 @@ const captureModes = (ctx, options): Record<attachments.CaptureKind, attachments
 
 /** Whether a capture is kept come what may, or only for a step that fails. */
 const keptWhen = (mode: attachments.CaptureMode) => (mode === 'on' ? 'always' : 'on-failure');
-
-/**
- * Things worth saying once. A flow of ten browser steps on a machine with no
- * ffmpeg has one thing to be told, not ten.
- */
-const said = new Set<string>();
-
-const sayOnce = (message: string) => {
-  if (said.has(message)) { return; }
-  said.add(message);
-  console.warn(message);
-};
 
 /**
  * Video is encoded by an ffmpeg playwright downloads next to the browsers.
@@ -835,6 +930,78 @@ const stopRecording = async (recording: Recording | null, collector: attachments
   }
 };
 
+/** What `startInspecting` leaves for `stopInspecting`. */
+interface Inspecting {
+  /** Where the video of DevTools is being written */
+  file: string;
+  recording: devtools.Recording;
+}
+
+/**
+ * Start filming the browser's DevTools, for a step that asked for it.
+ *
+ * It is a film of its own, next to the one of the page and never part of
+ * it: the two are drawn on different surfaces, and each recorder sees one.
+ * Like the page's, it starts and stops with the script, so every step of a
+ * session leaves its own clip.
+ *
+ * Never throws: a step is not failed for want of its recording.
+ *
+ * @param {Object|null} inspector - The browser's DevTools, when it has them
+ * @param {string} panel - The panel to film, already checked
+ * @returns {Promise<Inspecting|null>} Null when nothing is being filmed
+ */
+const startInspecting = async (
+  inspector: devtools.Inspector | null,
+  collector: attachments.Collector | null,
+  capture,
+  panel: string
+): Promise<Inspecting | null> => {
+  // No inspector is a browser without DevTools, and why was said when it was opened
+  if (!inspector || !collector || capture.devtools === 'off') { return null; }
+
+  const file = collector.file({ name: 'DevTools', ext: 'webm' });
+  if (!file) { return null; }
+
+  try {
+    return { file, recording: await devtools.record(inspector, file, { panel }) };
+  }
+  catch (ex) {
+    collector.discard(file);
+    sayOnce(`No DevTools video was recorded: ${ex.message}`);
+    return null;
+  }
+};
+
+/**
+ * Stop filming DevTools and hand the run what came of it.
+ *
+ * Like the page's recording, this comes before anything closes: the frames
+ * stop when the browser does, and ffmpeg is still writing the last of them.
+ */
+const stopInspecting = async (inspecting: Inspecting | null, collector: attachments.Collector | null, capture) => {
+  if (!inspecting || !collector) { return; }
+
+  const { file, recording } = inspecting;
+  const problem: any = await recording.stop().catch(ex => ex);
+
+  if (!problem) {
+    collector.add({ name: 'DevTools', file, when: keptWhen(capture.devtools) });
+    return;
+  }
+
+  collector.discard(file);
+
+  // The one process that was never there is ffmpeg: it is asked for by path,
+  // or by name where playwright has not downloaded its own
+  sayOnce(problem.code === 'ENOENT'
+    ? [
+      'No DevTools video was recorded: ffmpeg, which it is encoded with, is not installed.',
+      `Run "${browsers.command(['ffmpeg'])}" and run the flow again.`
+    ].join(' ')
+    : `The DevTools video could not be saved: ${problem.message}`);
+};
+
 /**
  * Run a browser flow.
  *
@@ -854,11 +1021,16 @@ const stopRecording = async (recording: Recording | null, collector: attachments
  *                         of the script, start to end
  * @param {string|boolean} [options.gif] - off, on or on-failure: the same,
  *                         as a .gif
+ * @param {string|boolean} [options.devtools] - off, on or on-failure: a
+ *                         .webm of the browser's DevTools while the script
+ *                         ran. Chromium only
+ * @param {string} [options.devtoolsPanel] - The panel of DevTools to film:
+ *                         network unless something says otherwise
  *
  * What is captured goes to the run through `ctx.attachments`, which the
  * runner provides; called with a context that has none, nothing is kept. A
  * `screenshot` step of the yaml is a different matter: it is an instruction,
- * taken whatever the three above say.
+ * taken whatever the four above say.
  */
 export const run = (ctx, yamlFile, stepParams, options: Record<string, any> = {}) => {
   const yamlPath = path.join(ctx.path, yamlFile);
@@ -917,14 +1089,36 @@ export const run = (ctx, yamlFile, stepParams, options: Record<string, any> = {}
       sayOnce('Screenshots and recordings were asked for, but this run is not recorded: none are kept.');
     }
 
+    // Which panel of DevTools is filmed, read the way the modes are and
+    // refused as early: a panel that is not one fails the step before there
+    // is a browser. Only where DevTools is filmed at all -- nobody is told
+    // off for a word that would not have been used
+    const films = Boolean(collector) && capture.devtools !== 'off';
+    const panel = films
+      ? devtools.resolvePanel([
+        options.devtoolsPanel,
+        ctx && ctx.devtoolsPanel,
+        ((ctx && ctx.env) || {})[devtools.PANEL_ENV]
+      ])
+      : devtools.DEFAULT_PANEL;
+
     // A sessioned run browses in the browser the session already has open,
     // on the page the previous step left behind. Everything below is the
     // same either way: the steps cannot tell the difference.
-    const { browser, context, page } = session
-      ? await acquireSession(session, flow, browserType, device)
-      : await openBrowser(flow, browserType, device);
+    //
+    // DevTools is the browser's from the moment it opens, so a session is
+    // opened with them when any step of the flow is going to film them, not
+    // only when this one does. A browser of its own lives for this step and
+    // answers for this step alone.
+    const { browser, context, page, inspector } = session
+      ? await acquireSession(session, flow, browserType, device, {
+        open: films || Boolean(collector && ctx && ctx.devtoolsWanted),
+        film: films
+      })
+      : await openBrowser(flow, browserType, device, films);
 
     const recording = await startRecording(page, collector, capture);
+    const inspecting = await startInspecting(inspector, collector, capture, panel);
 
     let failure: any = null;
 
@@ -1185,6 +1379,7 @@ export const run = (ctx, yamlFile, stepParams, options: Record<string, any> = {}
 
     // Before anything closes: stopping is what saves the video
     await stopRecording(recording, collector, capture);
+    await stopInspecting(inspecting, collector, capture);
 
     // Teardown. A script that failed closes its browser like one that did
     // not: what there was to see is in the screenshot and the recording now,

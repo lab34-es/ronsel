@@ -88,12 +88,21 @@ export interface Context {
   attachments?: Collector;
   /**
    * What the step was asked to capture, for `playwright.run` to read: the
-   * step's own `screenshot`, `video` and `gif`, or the flow's when the step
-   * says nothing.
+   * step's own `screenshot`, `video`, `gif` and `devtools`, or the flow's
+   * when the step says nothing.
    */
   screenshot?: Capture;
   video?: Capture;
   gif?: Capture;
+  devtools?: Capture;
+  /** Which panel of DevTools is filmed: `network` unless something says otherwise. */
+  devtoolsPanel?: string;
+  /**
+   * Whether any step of the flow asks for `devtools`. A browser gets its
+   * DevTools when it is opened, so the step that opens a session's browser
+   * has to know what the steps after it will want.
+   */
+  devtoolsWanted?: boolean;
   [key: string]: unknown;
 }
 
@@ -137,11 +146,18 @@ export interface Step {
   /**
    * What a browser step captures, when it should differ from what the flow's
    * frontmatter says: a picture of the page, a video of the script, a gif of
-   * it. `off`, `on` or `on-failure`.
+   * it, a video of the browser's DevTools. `off`, `on` or `on-failure`.
    */
   screenshot?: Capture;
   video?: Capture;
   gif?: Capture;
+  devtools?: Capture;
+  /**
+   * The panel of DevTools that `devtools` films: `elements`, `console`,
+   * `sources`, `network` (the default), `performance`, `memory` or
+   * `application`.
+   */
+  devtoolsPanel?: string;
   [key: string]: any;
 }
 

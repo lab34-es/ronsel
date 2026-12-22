@@ -159,7 +159,16 @@ const executeStep = async (flow, step, collector: attachments.Collector, attempt
       attachments: collector,
       screenshot: step.screenshot ?? flow.screenshot,
       video: step.video ?? flow.video,
-      gif: step.gif ?? flow.gif
+      gif: step.gif ?? flow.gif,
+      devtools: step.devtools ?? flow.devtools,
+      devtoolsPanel: step.devtoolsPanel ?? flow.devtoolsPanel,
+      // The one thing here that is about the other steps. DevTools comes
+      // with the browser, and a session's browser is opened by its first
+      // step and used by the rest: the step that opens it is told whether
+      // any of them is going to want DevTools filmed
+      devtoolsWanted: attachments.asked(
+        (flow.steps || []).filter(isStepEnabled).map(other => other.devtools ?? flow.devtools)
+      )
     },
     params,
     flow

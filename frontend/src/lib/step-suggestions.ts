@@ -79,7 +79,7 @@ function outputKeys(method: Method | undefined, path: string[]) {
 
 function sectionKeys(method: Method | undefined, path: string[]) {
   if (!path.length) return ['application', 'method', 'parameters', 'test', 'memory', 'description',
-    'enabled', 'session', 'screenshot', 'video', 'gif'];
+    'enabled', 'session', 'screenshot', 'video', 'gif', 'devtools', 'devtoolsPanel'];
   if (path[0] === 'parameters') return parameterKeys(method, path.slice(1));
   if (path.join('.') === 'test') return ['status', 'body', 'retry', 'latentApplications'];
   if (path.join('.') === 'test.retry') return ['times', 'delay'];

@@ -76,6 +76,26 @@ jest.mock('playwright', () => ({
   }
 }));
 
+// The browser's DevTools, which only a real Chromium has: reaching them and
+// filming them are spies here. What a launch needs to have them, and which
+// panel a step means, are the real thing -- the first told that every browser
+// is on the machine, which is the one question it would ask of it.
+const inspector: any = { send: jest.fn(), evaluate: jest.fn(), on: jest.fn() };
+const openDevtools = jest.fn((..._args: any[]): Promise<any> => Promise.resolve(inspector));
+const recordDevtools = jest.fn();
+const chromiumInstalled = jest.fn((..._args: any[]) => true);
+
+jest.mock('../../src/helpers/devtools', () => {
+  const actual = jest.requireActual('../../src/helpers/devtools');
+
+  return {
+    ...actual,
+    launchOptions: (options: any) => actual.launchOptions(options, { installed: chromiumInstalled }),
+    open: (browserGiven: any) => openDevtools(browserGiven),
+    record: (...args: any[]) => recordDevtools(...args)
+  };
+});
+
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -105,9 +125,26 @@ const writeFlow = (flow: any) => {
 const run = (flow: any, stepParams: any = {}, context: any = ctx()) =>
   playwright.run(context, writeFlow(flow), stepParams);
 
+/** What the fake DevTools recording does when it is stopped: null is "the file is there". */
+let devtoolsStops: () => Promise<Error | null> = async () => null;
+
 beforeEach(() => {
   jest.clearAllMocks();
   resetBrowser();
+
+  openDevtools.mockImplementation(() => Promise.resolve(inspector));
+  chromiumInstalled.mockImplementation(() => true);
+
+  // A film of DevTools is a file too, and like the page's it is only there
+  // once the recording was stopped
+  devtoolsStops = async () => null;
+  recordDevtools.mockImplementation(async (_inspector: any, file: string) => ({
+    stop: jest.fn(async () => {
+      const problem = await devtoolsStops();
+      if (!problem) { fs.writeFileSync(file, 'devtools'); }
+      return problem;
+    })
+  }));
 });
 
 afterAll(() => fs.rmSync(CTX_DIR, { recursive: true, force: true }));
@@ -1263,6 +1300,385 @@ describe('playwright.run - what a run keeps', () => {
       await collector.settle(false);
 
       expect(onStep()).toEqual([]);
+    });
+  });
+
+  describe('devtools', () => {
+    const ARGUMENT = '--auto-open-devtools-for-tabs';
+
+    /** The stop of the nth DevTools recording that was started. */
+    const stopOf = async (nth = 0) => (await recordDevtools.mock.results[nth].value).stop as jest.Mock;
+
+    test('the browser is launched to have them, and they are filmed into the run', async () => {
+      await run({ steps: [goto] }, {}, recorded({ devtools: 'on' }));
+
+      expect(launch.mock.calls[0][0].args).toEqual([ARGUMENT]);
+      expect(openDevtools).toHaveBeenCalledWith(browser);
+      expect(recordDevtools).toHaveBeenCalledWith(inspector, path.join(stepDir(), '01-devtools.webm'), {
+        panel: 'network'
+      });
+      expect(flow.steps[0].attachments).toEqual([{
+        name: 'DevTools',
+        path: 'attachments/01-shop/01-browser-signin/01-devtools.webm',
+        kind: 'video',
+        contentType: 'video/webm',
+        size: 8
+      }]);
+    });
+
+    test('they are reached once there is a tab, and filmed from before the script goes anywhere', async () => {
+      await run({ steps: [goto] }, {}, recorded({ devtools: 'on' }));
+
+      const order = (spy: jest.Mock) => spy.mock.invocationCallOrder[0];
+
+      expect(order(context.newPage)).toBeLessThan(order(openDevtools));
+      expect(order(openDevtools)).toBeLessThan(order(recordDevtools));
+      expect(order(recordDevtools)).toBeLessThan(order(page.goto));
+    });
+
+    test('the film is finished before the browser closes', async () => {
+      await run({ steps: [goto] }, {}, recorded({ devtools: 'on' }));
+
+      const stop = await stopOf();
+
+      expect(stop).toHaveBeenCalledTimes(1);
+      expect(stop.mock.invocationCallOrder[0]).toBeLessThan(context.close.mock.invocationCallOrder[0]);
+    });
+
+    test('it is a film of its own, next to the page\'s', async () => {
+      await run({ steps: [goto] }, {}, recorded({ video: 'on', devtools: 'on' }));
+
+      expect(kept()).toEqual(['01-video.webm', '02-devtools.webm']);
+      expect(onStep()).toEqual(['Video', 'DevTools']);
+    });
+
+    test('a launch keeps the arguments the script gave it', async () => {
+      await run({ launchOptions: { args: ['--lang=es'] }, steps: [goto] }, {}, recorded({ devtools: 'on' }));
+
+      expect(launch.mock.calls[0][0].args).toEqual(['--lang=es', ARGUMENT]);
+    });
+
+    test('a headless script is moved to the full Chromium, the one with DevTools in it', async () => {
+      await run({ launchOptions: { headless: true }, steps: [goto] }, {}, recorded({ devtools: 'on' }));
+
+      expect(launch.mock.calls[0][0]).toMatchObject({ headless: true, channel: 'chromium', args: [ARGUMENT] });
+    });
+
+    test('with no full Chromium a headless script runs as it would have, and says what is missing', async () => {
+      chromiumInstalled.mockImplementation(() => false);
+
+      await expect(run({ launchOptions: { headless: true }, steps: [goto] }, {}, recorded({ devtools: 'on' })))
+        .resolves.toBeDefined();
+
+      expect(launch.mock.calls[0][0]).not.toHaveProperty('channel');
+      expect(launch.mock.calls[0][0].args).toEqual([]);
+      expect(openDevtools).not.toHaveBeenCalled();
+      expect(recordDevtools).not.toHaveBeenCalled();
+      expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('npx playwright install chromium'));
+    });
+
+    test('only Chromium has them: another browser is launched as ever, and told once', async () => {
+      await run({ browserType: 'firefox', steps: [goto] }, {}, recorded({ devtools: 'on' }));
+      await run({ browserType: 'firefox', steps: [goto] }, {}, recorded({ devtools: 'on' }));
+
+      expect(launch.mock.calls[0][0].args).toEqual([]);
+      expect(openDevtools).not.toHaveBeenCalled();
+      expect(onStep()).toEqual([]);
+
+      const warnings = (console.warn as jest.Mock).mock.calls.filter(call => String(call[0]).includes('firefox'));
+      expect(warnings).toEqual([[
+        'DevTools is only recorded in Chromium: this script runs on firefox, and no DevTools video is kept.'
+      ]]);
+    });
+
+    test('nothing of it happens when nobody asked', async () => {
+      await run({ steps: [goto] }, {}, recorded({ video: 'on' }));
+
+      expect(launch.mock.calls[0][0].args).toEqual([]);
+      expect(openDevtools).not.toHaveBeenCalled();
+      expect(recordDevtools).not.toHaveBeenCalled();
+    });
+
+    test('nor in a run that keeps nothing: a browser is not opened differently for a film nobody gets', async () => {
+      await run({ steps: [goto] }, {}, { ...ctx(), devtools: 'on' });
+
+      expect(launch.mock.calls[0][0].args).toEqual([]);
+      expect(openDevtools).not.toHaveBeenCalled();
+    });
+
+    describe('which panel', () => {
+      const panelOf = (nth = 0) => recordDevtools.mock.calls[nth][2].panel;
+
+      test('is the step\'s, or the flow\'s, to say', async () => {
+        await run({ steps: [goto] }, {}, recorded({ devtools: 'on', devtoolsPanel: 'Console' }));
+
+        expect(panelOf()).toBe('console');
+      });
+
+      test('then the environment\'s', async () => {
+        await run({ steps: [goto] }, {}, {
+          ...recorded({ devtools: 'on' }),
+          env: { PLAYWRIGHT_DEVTOOLS_PANEL: 'application' }
+        });
+        await run({ steps: [goto] }, {}, {
+          ...recorded({ devtools: 'on', devtoolsPanel: 'sources' }),
+          env: { PLAYWRIGHT_DEVTOOLS_PANEL: 'application' }
+        });
+
+        expect(panelOf(0)).toBe('application');
+        expect(panelOf(1)).toBe('sources');
+      });
+
+      test('and before either, the application\'s that calls run', async () => {
+        const file = writeFlow({ steps: [goto] });
+
+        await playwright.run(recorded({ devtoolsPanel: 'sources' }), file, {}, {
+          devtools: 'on',
+          devtoolsPanel: 'memory'
+        });
+
+        expect(panelOf()).toBe('memory');
+      });
+
+      test('a panel that is not one fails the step before any browser is opened', async () => {
+        await expect(run({ steps: [goto] }, {}, recorded({ devtools: 'on', devtoolsPanel: 'netwrok' })))
+          .rejects.toThrow(/Unknown DevTools panel "netwrok"/);
+
+        expect(launch).not.toHaveBeenCalled();
+      });
+
+      test('and is nobody\'s business where DevTools is not filmed', async () => {
+        await expect(run({ steps: [goto] }, {}, recorded({ devtoolsPanel: 'netwrok' }))).resolves.toBeDefined();
+        await expect(run({ steps: [goto] }, {}, { ...ctx(), devtools: 'on', devtoolsPanel: 'netwrok' }))
+          .resolves.toBeDefined();
+      });
+    });
+
+    describe('who decides, and what is kept', () => {
+      test('the environment can ask for it, and the flow can say no', async () => {
+        await run({ steps: [goto] }, {}, { ...recorded(), env: { PLAYWRIGHT_DEVTOOLS: 'on' } });
+        expect(recordDevtools).toHaveBeenCalledTimes(1);
+
+        await run({ steps: [goto] }, {}, { ...recorded({ devtools: false }), env: { PLAYWRIGHT_DEVTOOLS: 'on' } });
+        expect(recordDevtools).toHaveBeenCalledTimes(1);
+      });
+
+      test('a mode that is not one fails the step, saying where it was read', async () => {
+        await expect(run({ steps: [goto] }, {}, recorded({ devtools: 'always' })))
+          .rejects.toThrow(/Unknown devtools mode "always".*PLAYWRIGHT_DEVTOOLS/);
+      });
+
+      test('on-failure films every step and keeps the film of the ones that fail', async () => {
+        await run({ steps: [goto] }, {}, recorded({ devtools: 'on-failure' }));
+
+        expect(recordDevtools).toHaveBeenCalledTimes(1);
+        expect(onStep()).toEqual([]);
+
+        await collector.settle(false);
+        expect(kept()).toEqual([]);
+      });
+
+      test('and a script that broke has its DevTools on film', async () => {
+        page.goto = jest.fn().mockRejectedValue(new Error('net down'));
+
+        await expect(run({ steps: [goto] }, {}, recorded({ devtools: 'on-failure' }))).rejects.toThrow('net down');
+
+        expect(await stopOf()).toHaveBeenCalledTimes(1);
+
+        await collector.settle(true);
+        expect(kept()).toEqual(['01-devtools.webm']);
+        expect(onStep()).toEqual(['DevTools']);
+      });
+    });
+
+    describe('when it does not work out, the step is none the worse', () => {
+      test('a browser that will not open with them is opened the way the script asked', async () => {
+        launch.mockRejectedValueOnce(new Error('browserType.launch: Timeout 30000ms exceeded.\nCall log:\n  - <launching>'));
+
+        await expect(run({ launchOptions: { headless: true }, steps: [goto] }, {}, recorded({ devtools: 'on' })))
+          .resolves.toBeDefined();
+
+        expect(launch).toHaveBeenCalledTimes(2);
+        expect(launch.mock.calls[0][0]).toMatchObject({ headless: true, channel: 'chromium', args: [ARGUMENT] });
+        expect(launch.mock.calls[1][0]).toMatchObject({ headless: true, args: [] });
+        expect(launch.mock.calls[1][0]).not.toHaveProperty('channel');
+
+        expect(openDevtools).not.toHaveBeenCalled();
+        expect(recordDevtools).not.toHaveBeenCalled();
+        expect(page.goto).toHaveBeenCalled();
+        expect(kept()).toEqual([]);
+        expect(console.warn).toHaveBeenCalledWith([
+          'The browser could not be opened with its DevTools (browserType.launch: Timeout 30000ms exceeded.):',
+          'it is opened without them, and no DevTools video is kept.'
+        ].join(' '));
+      });
+
+      test('the page is still filmed in the browser that did open', async () => {
+        launch.mockRejectedValueOnce(new Error('the full Chromium hung'));
+
+        await run({ steps: [goto] }, {}, recorded({ video: 'on', devtools: 'on' }));
+
+        expect(launch.mock.calls[1][0].args).toEqual([]);
+        expect(kept()).toEqual(['01-video.webm']);
+        expect(onStep()).toEqual(['Video']);
+      });
+
+      test('a browser that will not open either way fails the step, as it would have', async () => {
+        launch.mockRejectedValueOnce('no display, said as a string');
+        launch.mockRejectedValueOnce(new Error('still no display'));
+
+        await expect(run({ steps: [goto] }, {}, recorded({ devtools: 'on' }))).rejects.toThrow('still no display');
+
+        expect(launch).toHaveBeenCalledTimes(2);
+        expect(console.warn).toHaveBeenCalledWith([
+          'The browser could not be opened with its DevTools (no display, said as a string):',
+          'it is opened without them, and no DevTools video is kept.'
+        ].join(' '));
+      });
+
+      test('a browser that is missing either way is still an install to run', async () => {
+        const missing = () => new Error('browserType.launch: Executable doesn\'t exist at /root/.cache/ms-playwright');
+
+        launch.mockRejectedValueOnce(missing());
+        launch.mockRejectedValueOnce(missing());
+
+        await expect(run({ steps: [goto] }, {}, recorded({ devtools: 'on' })))
+          .rejects.toThrow(/npx playwright install chromium/);
+      });
+
+      test('a session keeps the browser that did open, and is told nothing more about it', async () => {
+        launch.mockRejectedValueOnce(new Error('the session\'s Chromium hung'));
+
+        await run({ session: 'fellback', steps: [goto] }, {}, recorded({ devtools: 'on' }));
+        await run({ session: 'fellback', steps: [goto] }, {}, recorded({ devtools: 'on' }));
+
+        expect(launch).toHaveBeenCalledTimes(2);
+        expect(recordDevtools).not.toHaveBeenCalled();
+        expect(page.goto).toHaveBeenCalledTimes(2);
+
+        const warnings = (console.warn as jest.Mock).mock.calls.map(call => String(call[0]));
+
+        expect(warnings.filter(warning => warning.includes('the session\'s Chromium hung'))).toHaveLength(1);
+        expect(warnings.filter(warning => warning.includes('"fellback"'))).toEqual([]);
+      });
+
+      test('DevTools that cannot be reached', async () => {
+        openDevtools.mockImplementation(() => Promise.resolve(null));
+
+        await expect(run({ steps: [goto] }, {}, recorded({ devtools: 'on' }))).resolves.toBeDefined();
+
+        expect(recordDevtools).not.toHaveBeenCalled();
+        expect(page.goto).toHaveBeenCalled();
+        expect(console.warn)
+          .toHaveBeenCalledWith('The browser\'s DevTools could not be reached: no DevTools video is kept.');
+      });
+
+      test('a film that would not start', async () => {
+        recordDevtools.mockRejectedValue(new Error('Screencast is not available'));
+
+        await expect(run({ steps: [goto] }, {}, recorded({ devtools: 'on' }))).resolves.toBeDefined();
+
+        expect(console.warn).toHaveBeenCalledWith('No DevTools video was recorded: Screencast is not available');
+        expect(kept()).toEqual([]);
+        expect(page.goto).toHaveBeenCalled();
+      });
+
+      test('no ffmpeg to encode it with: what to install, once', async () => {
+        devtoolsStops = async () => Object.assign(new Error('spawn ffmpeg ENOENT'), { code: 'ENOENT' });
+
+        await expect(run({ steps: [goto] }, {}, recorded({ devtools: 'on' }))).resolves.toBeDefined();
+        await run({ steps: [goto] }, {}, recorded({ devtools: 'on' }));
+
+        const warnings = (console.warn as jest.Mock).mock.calls
+          .filter(call => String(call[0]).includes('No DevTools video was recorded: ffmpeg'));
+
+        expect(warnings).toHaveLength(1);
+        expect(warnings[0][0]).toContain('npx playwright install ffmpeg');
+        expect(onStep()).toEqual([]);
+        expect(kept()).toEqual([]);
+      });
+
+      test('a film that could not be finished, said or thrown', async () => {
+        devtoolsStops = async () => new Error('ffmpeg ended with code 1');
+        await expect(run({ steps: [goto] }, {}, recorded({ devtools: 'on' }))).resolves.toBeDefined();
+        expect(console.warn).toHaveBeenCalledWith('The DevTools video could not be saved: ffmpeg ended with code 1');
+
+        devtoolsStops = async () => { throw new Error('the browser went away'); };
+        await expect(run({ steps: [goto] }, {}, recorded({ devtools: 'on' }))).resolves.toBeDefined();
+        expect(console.warn).toHaveBeenCalledWith('The DevTools video could not be saved: the browser went away');
+
+        expect(kept()).toEqual([]);
+        expect(context.close).toHaveBeenCalledTimes(2);
+      });
+
+      test('a run folder that cannot be written to', async () => {
+        fs.rmSync(root, { recursive: true, force: true });
+        fs.writeFileSync(root, 'a file where the run folder should be');
+
+        await expect(run({ steps: [goto] }, {}, recorded({ devtools: 'on' }))).resolves.toBeDefined();
+
+        expect(recordDevtools).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('in a session', () => {
+      test('every step gets a film of its own, of the same DevTools', async () => {
+        await run({ session: 'inspected', steps: [goto] }, {}, recorded({ devtools: 'on' }));
+        await run({ session: 'inspected', steps: [goto] }, {}, recorded({ devtools: 'on', devtoolsPanel: 'console' }));
+
+        expect(launch).toHaveBeenCalledTimes(1);
+        expect(openDevtools).toHaveBeenCalledTimes(1);
+        expect(recordDevtools.mock.calls.map(call => call[2].panel)).toEqual(['network', 'console']);
+        expect(kept()).toEqual(['01-devtools.webm', '02-devtools.webm']);
+      });
+
+      test('the browser is opened with them for a later step, by a step that films nothing', async () => {
+        await run({ session: 'ahead', steps: [goto] }, {}, recorded({ devtoolsWanted: true }));
+
+        expect(launch.mock.calls[0][0].args).toEqual([ARGUMENT]);
+        expect(openDevtools).toHaveBeenCalledTimes(1);
+        expect(recordDevtools).not.toHaveBeenCalled();
+
+        await run({ session: 'ahead', steps: [goto] }, {}, recorded({ devtools: 'on', devtoolsWanted: true }));
+
+        expect(recordDevtools).toHaveBeenCalledTimes(1);
+        expect(onStep()).toEqual(['DevTools']);
+      });
+
+      test('but not in a run that keeps nothing, whatever a later step wants', async () => {
+        await run({ session: 'unrecorded', steps: [goto] }, {}, { ...ctx(), devtoolsWanted: true });
+
+        expect(launch.mock.calls[0][0].args).toEqual([]);
+        expect(openDevtools).not.toHaveBeenCalled();
+      });
+
+      test('a browser of its own answers for its own step, whatever the others want', async () => {
+        await run({ steps: [goto] }, {}, recorded({ devtoolsWanted: true }));
+
+        expect(launch.mock.calls[0][0].args).toEqual([]);
+        expect(openDevtools).not.toHaveBeenCalled();
+      });
+
+      test('one that was opened without cannot be given them: said once, by name', async () => {
+        await run({ session: 'plain', steps: [goto] }, {}, recorded());
+        await run({ session: 'plain', steps: [goto] }, {}, recorded({ devtools: 'on' }));
+        await run({ session: 'plain', steps: [goto] }, {}, recorded({ devtools: 'on' }));
+
+        expect(launch).toHaveBeenCalledTimes(1);
+        expect(recordDevtools).not.toHaveBeenCalled();
+
+        const warnings = (console.warn as jest.Mock).mock.calls.filter(call => String(call[0]).includes('"plain"'));
+        expect(warnings).toHaveLength(1);
+        expect(warnings[0][0]).toMatch(/DevTools is not recorded in the session "plain": its browser was opened without it/);
+      });
+
+      test('a step of it that asks for nothing is not filmed, and not told anything', async () => {
+        await run({ session: 'quiet', steps: [goto] }, {}, recorded({ devtools: 'on' }));
+        await run({ session: 'quiet', steps: [goto] }, {}, recorded());
+
+        expect(recordDevtools).toHaveBeenCalledTimes(1);
+        expect((console.warn as jest.Mock).mock.calls.filter(call => String(call[0]).includes('"quiet"'))).toEqual([]);
+      });
     });
   });
 
