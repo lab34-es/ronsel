@@ -49,13 +49,17 @@ const debug = createDebug('ronsel:helpers:attachments');
 /** The folder of a run that holds them. */
 export const DIRECTORY = 'attachments';
 
-/** What can be asked for: `screenshot`, `video` and `gif`, each with a mode. */
-export type CaptureKind = 'screenshot' | 'video' | 'gif';
+/**
+ * What can be asked for, each with a mode: `screenshot`, `video` and `gif`
+ * of the page, and `devtools` -- a video of the browser's DevTools while the
+ * page was at work.
+ */
+export type CaptureKind = 'screenshot' | 'video' | 'gif' | 'devtools';
 
 /** Never, always, or only for a step that ends up failing. */
 export type CaptureMode = 'off' | 'on' | 'on-failure';
 
-export const CAPTURE_KINDS: CaptureKind[] = ['screenshot', 'video', 'gif'];
+export const CAPTURE_KINDS: CaptureKind[] = ['screenshot', 'video', 'gif', 'devtools'];
 
 /**
  * The variable of an application's env file that sets the default of each,
@@ -65,7 +69,8 @@ export const CAPTURE_KINDS: CaptureKind[] = ['screenshot', 'video', 'gif'];
 export const ENV: Record<CaptureKind, string> = {
   screenshot: 'PLAYWRIGHT_SCREENSHOT',
   video: 'PLAYWRIGHT_VIDEO',
-  gif: 'PLAYWRIGHT_GIF'
+  gif: 'PLAYWRIGHT_GIF',
+  devtools: 'PLAYWRIGHT_DEVTOOLS'
 };
 
 /**
@@ -204,6 +209,28 @@ export const resolveMode = (kind: CaptureKind, candidates: unknown[]): CaptureMo
 
   return 'off';
 };
+
+/**
+ * Whether any of these asks for a capture -- `on`, or `on-failure`.
+ *
+ * For what has to be decided before the step that wants it is reached. A
+ * browser is given its DevTools when it is opened, and a session's browser
+ * is opened by its first step: the runner asks this about every step of the
+ * flow, so that the one opening the browser knows what a later one will want.
+ *
+ * It only looks ahead, so it never complains: a word that is not a mode is
+ * for `resolveMode` to refuse, when the step that says it is run.
+ *
+ * @param {Array<*>} values - What each step says, or its flow for it
+ * @returns {boolean}
+ */
+export const asked = (values: unknown[]): boolean => values.some(value => {
+  const mode = (typeof value === 'boolean' || typeof value === 'string')
+    ? MODES[String(value).trim().toLowerCase()]
+    : undefined;
+
+  return Boolean(mode) && mode !== 'off';
+});
 
 /**
  * The attachments of a step as they are safe to store and to read back:

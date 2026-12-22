@@ -1030,6 +1030,45 @@ describe('v1.run - what a step leaves to be looked at', () => {
     expect(ctx.screenshot).toBeUndefined();
     expect(ctx.video).toBeUndefined();
     expect(ctx.gif).toBeUndefined();
+    expect(ctx.devtools).toBeUndefined();
+    expect(ctx.devtoolsPanel).toBeUndefined();
+    expect(ctx.devtoolsWanted).toBe(false);
+  });
+
+  test('the DevTools and their panel travel the same way: the step first, then the document', async () => {
+    const flow = {
+      ...flowWith({ application: 'calculator', method: 'add', devtools: 'on-failure' }),
+      devtools: 'on',
+      devtoolsPanel: 'console'
+    };
+
+    await runCli(flow);
+
+    expect(calculatorAdd.mock.calls[0][0]).toMatchObject({ devtools: 'on-failure', devtoolsPanel: 'console' });
+  });
+
+  test('every step is told when any step of the flow wants DevTools, for the one that opens the browser', async () => {
+    const step = { application: 'calculator', method: 'add' };
+    const asking = (...steps: Record<string, any>[]) => flowWith(...steps.map(extra => ({ ...step, ...extra })));
+
+    // The second step asks, and the first -- which opens the browser -- hears of it
+    await runCli(asking({}, { devtools: 'on' }));
+    expect(calculatorAdd.mock.calls.map(call => call[0].devtoolsWanted)).toEqual([true, true]);
+
+    // The document asks for every step, and one of them saying no changes nothing for the rest
+    calculatorAdd.mockClear();
+    await runCli({ ...asking({ devtools: false }, {}), devtools: 'on-failure' });
+    expect(calculatorAdd.mock.calls.map(call => call[0].devtoolsWanted)).toEqual([true, true]);
+
+    // A step that is switched off wants nothing
+    calculatorAdd.mockClear();
+    await runCli(asking({}, { devtools: 'on', enabled: false }));
+    expect(calculatorAdd.mock.calls.map(call => call[0].devtoolsWanted)).toEqual([false]);
+
+    // And a word that is not a mode is for the step that says it to be told about
+    calculatorAdd.mockClear();
+    await runCli(asking({ devtools: 'always' }));
+    expect(calculatorAdd.mock.calls.map(call => call[0].devtoolsWanted)).toEqual([false]);
   });
 
   test('a run that is not recorded has nowhere to keep anything', async () => {

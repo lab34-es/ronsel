@@ -96,6 +96,31 @@ describe('attachments.resolveMode', () => {
     expect(() => attachments.resolveMode('gif', [{ a: 1 }])).toThrow(/Unknown gif mode/);
     expect(() => attachments.resolveMode('screenshot', [3])).toThrow(/PLAYWRIGHT_SCREENSHOT/);
   });
+
+  test('the browser\'s DevTools are asked for like the rest, under a variable of their own', () => {
+    expect(attachments.CAPTURE_KINDS).toEqual(['screenshot', 'video', 'gif', 'devtools']);
+    expect(attachments.resolveMode('devtools', [undefined, 'on-failure'])).toBe('on-failure');
+    expect(() => attachments.resolveMode('devtools', ['yes']))
+      .toThrow(/Unknown devtools mode "yes".*PLAYWRIGHT_DEVTOOLS/);
+  });
+});
+
+describe('attachments.asked', () => {
+  test('is whether any of them wants a capture, kept always or only on failure', () => {
+    expect(attachments.asked([undefined, 'off', 'on'])).toBe(true);
+    expect(attachments.asked([false, ' On-Failure '])).toBe(true);
+    expect(attachments.asked([true])).toBe(true);
+    expect(attachments.asked(['retain-on-failure'])).toBe(true);
+  });
+
+  test('nobody asking is no', () => {
+    expect(attachments.asked([])).toBe(false);
+    expect(attachments.asked([undefined, null, '', 'off', false])).toBe(false);
+  });
+
+  test('a word that is not a mode is not a yes: the step that says it is the one to be told', () => {
+    expect(attachments.asked(['always', 3, { on: true }])).toBe(false);
+  });
 });
 
 describe('attachments.collector', () => {

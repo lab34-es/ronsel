@@ -19,7 +19,8 @@ npx playwright install chromium
 - **Keeping what you found** — a browser step remembers nothing on its own;
   the flow's `memory` mapping decides.
 - **Seeing what happened** — a screenshot the script takes on purpose, and
-  the pictures, video and gif a flow can ask for without touching the script.
+  the pictures, video, gif and DevTools recording a flow can ask for without
+  touching the script.
 
 | Method | Reads | Example |
 |-|-|-|
@@ -68,19 +69,20 @@ video: on
 | `screenshot` | The page as the script left it, and as it was when it broke | The same pictures, kept only if the step failed |
 | `video` | One `.webm` for each browser step | Kept only if the step failed |
 | `gif` | One `.gif` for each browser step: an image, so it plays wherever an image shows | Made only if the step failed |
+| `devtools` | One `.webm` of the browser's DevTools for each browser step: what the page asked the network for, or logged, while the script ran | Kept only if the step failed |
 
 A step failed if its script broke **or** its `test:` did not hold, so
 `on-failure` also keeps the recording of a page that loaded perfectly and
 said the wrong thing.
 
-The same three keys can be set, most specific first:
+The same four keys can be set, most specific first:
 
 1. in the `options` an application passes to `playwright.run`,
 2. on one ` ```step ` block — this step filmed, or this one not,
 3. in the frontmatter of the flow — the normal place,
 4. in the application's env file, as `PLAYWRIGHT_SCREENSHOT`,
-   `PLAYWRIGHT_VIDEO` and `PLAYWRIGHT_GIF` — so `ci.env` can record what
-   `local.env` does not.
+   `PLAYWRIGHT_VIDEO`, `PLAYWRIGHT_GIF` and `PLAYWRIGHT_DEVTOOLS` — so
+   `ci.env` can record what `local.env` does not.
 
 Everything lands in the folder of the test run, under `attachments/`, and
 shows under its step while the run is still going, in the run's page
@@ -89,6 +91,44 @@ afterwards and in its `report.html`.
 `video` needs the ffmpeg Playwright ships as a separate download
 (`npx playwright install ffmpeg`); without it the step still runs, and says
 so once. `gif` needs nothing.
+
+### The DevTools of a step
+
+`devtools` is a film of its own, kept next to the video of the page and never
+part of it: the two are drawn on different surfaces. It shows one panel, the
+network unless something says otherwise:
+
+```yaml
+---
+title: Checkout
+video: on
+devtools: on-failure
+devtoolsPanel: console
+---
+```
+
+`devtoolsPanel` is one of `elements`, `console`, `sources`, `network`,
+`performance`, `memory` and `application`, and is read from the same four
+places — as `PLAYWRIGHT_DEVTOOLS_PANEL` in the env file. A name that is not a
+panel fails the step before a browser is opened.
+
+Four things are worth knowing about it:
+
+- **Chromium only.** A script that runs on `firefox` or `webkit` is browsed as
+  ever, and says once that no DevTools video is kept.
+- **A headless script is run in the full Chromium.** DevTools comes with the
+  browser, and the lighter one Playwright uses for `headless: true` has none.
+  If only that one is installed, `npx playwright install chromium` brings the
+  other.
+- **It never costs the step its browser.** A browser that will not open with
+  its DevTools is opened the way the script asked, and the step runs without
+  the film; why is said once.
+- **It is decided when the browser opens.** In a session the browser is
+  opened by the first step and used by the rest, so it is opened with
+  DevTools when any step of the flow asks for it. A session left open by an
+  earlier flow that never asked cannot be given them, and says so.
+
+Like `video`, it is encoded with Playwright's ffmpeg.
 
 ## Methods
 

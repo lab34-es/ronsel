@@ -91,6 +91,9 @@ test:
   `screenshot: on-failure`) to the properties at the top of this document and
   run it again. The recording shows under the first step, next to the
   screenshot its script already takes.
+- Add `devtools: on` as well, and the browser's DevTools are filmed next to
+  the page: the Network panel as the sign-in page loads. With
+  `devtoolsPanel: console` it is the console instead.
 - The same three methods work against any site — see *Browser automation
   (Playwright)* in the help for sessions, which keep one browser alive across
   several steps.
